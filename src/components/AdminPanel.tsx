@@ -28,6 +28,7 @@ import {
   type NumberOrder,
   type UserProfile,
 } from '../lib/supabase'
+import { CountryFlagIcon, WhatsAppIcon } from './BrandIcons'
 
 interface AdminPanelProps {
   user: SupabaseUser | null
@@ -493,9 +494,21 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
                         </td>
                         <td>{p.email}</td>
                         <td>
-                          <span className="phone-cell">
-                            <Phone size={13} /> {p.phone || '—'}
-                          </span>
+                          {p.phone ? (
+                            <a
+                              href={`https://wa.me/${p.phone.replace(/\D/g, '')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="phone-cell wa-phone-link"
+                              title="Message on WhatsApp"
+                            >
+                              <WhatsAppIcon size={15} /> {p.phone}
+                            </a>
+                          ) : (
+                            <span className="phone-cell">
+                              <Phone size={13} /> —
+                            </span>
+                          )}
                         </td>
                         <td>
                           <span className="count-pill">{p.login_count}</span>
@@ -581,10 +594,10 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
                           </div>
                         </td>
                         <td>
-                          <strong>
-                            {ord.country === 'IN' ? '🇮🇳' : '🇺🇸'}{' '}
-                            {ord.virtual_number}
-                          </strong>
+                          <div className="table-number-cell">
+                            <CountryFlagIcon country={ord.country} size={22} />
+                            <strong>{ord.virtual_number}</strong>
+                          </div>
                         </td>
                         <td>{ord.price_display}</td>
                         <td>

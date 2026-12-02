@@ -5,7 +5,6 @@ export interface VirtualNumberItem {
   number: string
   country: CountryCode
   countryLabel: string
-  flag: string
   priceDisplay: string
   amountNumeric: number
   upiAmountInr: number
@@ -13,6 +12,15 @@ export interface VirtualNumberItem {
 
 export const UPI_MERCHANT_NAME = 'Sandeep Sah'
 export const UPI_ID = '8796468318@ptyes'
+export const SUPPORT_WHATSAPP_NUMBER = '918796468318'
+export const SUPPORT_WHATSAPP_DISPLAY = '+91 87964 68318'
+
+export function getWhatsAppSupportUrl(message?: string): string {
+  const text = encodeURIComponent(
+    message || 'Hello! I need help with Virtual Number activation.'
+  )
+  return `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${text}`
+}
 
 export const INDIAN_NUMBERS: VirtualNumberItem[] = [
   '+91 98765 43210',
@@ -27,7 +35,6 @@ export const INDIAN_NUMBERS: VirtualNumberItem[] = [
   number: num,
   country: 'IN',
   countryLabel: 'Indian Number',
-  flag: '🇮🇳',
   priceDisplay: '₹150',
   amountNumeric: 150,
   upiAmountInr: 150,
@@ -46,8 +53,7 @@ export const US_NUMBERS: VirtualNumberItem[] = [
   number: num,
   country: 'US',
   countryLabel: 'US Number',
-  flag: '🇺🇸',
-  priceDisplay: '$250',
+  priceDisplay: '₹250',
   amountNumeric: 250,
   upiAmountInr: 250,
 }))

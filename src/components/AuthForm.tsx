@@ -9,9 +9,11 @@ import {
   Lock,
   Mail,
   Phone,
+  ShieldCheck,
   User,
 } from 'lucide-react'
 import { recordLoginActivity, supabase } from '../lib/supabase'
+import { WhatsAppIcon } from './BrandIcons'
 
 type AuthMode = 'login' | 'signup'
 
@@ -163,27 +165,34 @@ export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        {onBack && (
-          <button
-            type="button"
-            className="auth-back-btn"
-            onClick={onBack}
-            aria-label="Back to home"
-          >
-            <ArrowLeft size={18} />
-            <span>Back</span>
-          </button>
-        )}
+        <div className="auth-top-bar">
+          {onBack ? (
+            <button
+              type="button"
+              className="auth-back-btn"
+              onClick={onBack}
+              aria-label="Back to home"
+            >
+              <ArrowLeft size={16} />
+              <span>Back</span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <span className="auth-secure-tag">
+            <ShieldCheck size={14} /> Encrypted
+          </span>
+        </div>
 
         <div className="auth-logo-block">
           <div className="vn-logo-square">
-            <Phone size={26} />
+            <Phone size={25} />
           </div>
           <h1 className="auth-heading">Virtual Number</h1>
           <p className="auth-subheading">
             {mode === 'login'
-              ? 'Login to your account'
-              : 'Create your account'}
+              ? 'Sign in to access your virtual numbers'
+              : 'Create your account in seconds'}
           </p>
         </div>
 
@@ -268,7 +277,7 @@ export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
           {mode === 'signup' && (
             <div className="vn-field">
               <label htmlFor="vn-phone">
-                Phone Number <span className="req-star">*</span>
+                Phone / WhatsApp Number <span className="req-star">*</span>
               </label>
               <div className="vn-input-box">
                 <Phone size={17} className="vn-input-icon" />
@@ -344,14 +353,19 @@ export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
               <>
                 <Loader2 size={18} className="spin" />
                 <span>
-                  {mode === 'login' ? 'Logging in...' : 'Creating account...'}
+                  {mode === 'login' ? 'Signing in...' : 'Creating account...'}
                 </span>
               </>
             ) : (
-              <span>{mode === 'login' ? 'Login' : 'Sign Up'}</span>
+              <span>{mode === 'login' ? 'Login' : 'Create Account'}</span>
             )}
           </button>
         </form>
+
+        <div className="auth-wa-note">
+          <WhatsAppIcon size={16} />
+          <span>India (₹150) &amp; US (₹250) WhatsApp-ready virtual numbers</span>
+        </div>
 
         <div className="auth-switch-footer">
           {mode === 'login' ? (

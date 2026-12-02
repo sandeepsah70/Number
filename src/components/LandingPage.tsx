@@ -1,12 +1,17 @@
 import {
+  ArrowRight,
   CheckCircle2,
+  Clock,
   Globe,
   Headphones,
   Lock,
   Phone,
   ShieldCheck,
+  Sparkles,
   Zap,
 } from 'lucide-react'
+import { getWhatsAppSupportUrl } from '../data/numbers'
+import { IndiaFlag, UsaFlag, WhatsAppIcon } from './BrandIcons'
 
 interface LandingPageProps {
   onOpenAuth: (mode: 'login' | 'signup') => void
@@ -15,17 +20,29 @@ interface LandingPageProps {
 export function LandingPage({ onOpenAuth }: LandingPageProps) {
   return (
     <div className="landing-wrapper">
-      {/* Desktop Navbar */}
+      {/* Top Navbar (Desktop & Tablet) */}
       <header className="landing-nav">
         <div className="landing-nav-inner">
           <div className="vn-brand">
             <span className="vn-brand-icon">
               <Phone size={18} />
             </span>
-            <span className="vn-brand-text">Virtual Number</span>
+            <div>
+              <span className="vn-brand-text">Virtual Number</span>
+              <span className="vn-brand-tag">PRO TELECOM</span>
+            </div>
           </div>
 
           <div className="landing-nav-actions">
+            <a
+              href={getWhatsAppSupportUrl()}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-wa-outline"
+            >
+              <WhatsAppIcon size={17} />
+              <span>WhatsApp Support</span>
+            </a>
             <button
               type="button"
               className="btn-ghost"
@@ -38,36 +55,59 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               className="btn-primary-sm"
               onClick={() => onOpenAuth('signup')}
             >
-              Sign Up
+              Get Started
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Splash Hero (matches mobile mockup) */}
+      {/* Mobile Executive Splash */}
       <section className="mobile-splash">
+        <div className="mobile-splash-top">
+          <span className="live-status-pill">
+            <span className="live-pulse" /> Instant Activation • 24/7 Live
+          </span>
+        </div>
+
         <div className="mobile-splash-content">
           <div className="splash-logo-circle">
-            <Phone size={36} />
+            <Phone size={34} />
           </div>
           <h1 className="splash-title">Virtual Number</h1>
           <p className="splash-subtitle">
-            Get a virtual number for calls, SMS and OTP. Keep your real number
-            private and secure.
+            Private Indian &amp; US virtual numbers for WhatsApp, Calls, SMS
+            &amp; OTP verification.
           </p>
+
+          <div className="splash-price-strip">
+            <div className="splash-price-chip">
+              <IndiaFlag size={24} />
+              <div>
+                <span>India</span>
+                <strong>₹150</strong>
+              </div>
+            </div>
+            <div className="splash-price-chip">
+              <UsaFlag size={24} />
+              <div>
+                <span>USA</span>
+                <strong>₹250</strong>
+              </div>
+            </div>
+          </div>
 
           <div className="splash-pillars">
             <div className="splash-pillar">
-              <ShieldCheck size={20} />
-              <span>Privacy First</span>
+              <WhatsAppIcon size={20} />
+              <span>WhatsApp Ready</span>
             </div>
             <div className="splash-pillar">
-              <Globe size={20} />
-              <span>Global Coverage</span>
+              <ShieldCheck size={20} />
+              <span>100% Private</span>
             </div>
             <div className="splash-pillar">
               <Zap size={20} />
-              <span>Instant Activation</span>
+              <span>Fast OTP</span>
             </div>
           </div>
         </div>
@@ -78,7 +118,8 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             className="btn-white-full"
             onClick={() => onOpenAuth('signup')}
           >
-            Get Started
+            <span>Get Started</span>
+            <ArrowRight size={18} />
           </button>
           <button
             type="button"
@@ -90,35 +131,53 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         </div>
       </section>
 
-      {/* Desktop Hero (matches PC mockup) */}
+      {/* Desktop Executive Hero */}
       <section className="desktop-hero">
         <div className="desktop-hero-grid">
           <div className="hero-left">
             <span className="hero-pill">
-              <ShieldCheck size={15} /> Indian &amp; US Virtual Numbers
+              <Sparkles size={14} /> WhatsApp, Calls &amp; OTP Ready Numbers
             </span>
             <h1 className="hero-heading">
-              Get a Virtual Number
+              Private Virtual Numbers
               <br />
-              for a Safer You
+              Built for <span className="hero-accent">Modern Privacy</span>
             </h1>
             <p className="hero-description">
-              Call, text and receive OTPs with a virtual number. Keep your real
-              number private and secure with instant activation.
+              Get dedicated Indian (₹150) and US (₹250) virtual numbers for
+              WhatsApp, business communication, and instant OTP verification —
+              without exposing your personal SIM.
             </p>
+
+            <div className="hero-pricing-row">
+              <div className="hero-mini-price">
+                <IndiaFlag size={26} />
+                <div>
+                  <span className="mini-country">Indian Number</span>
+                  <strong>₹150 / 30 Days</strong>
+                </div>
+              </div>
+              <div className="hero-mini-price">
+                <UsaFlag size={26} />
+                <div>
+                  <span className="mini-country">US Number</span>
+                  <strong>₹250 / 30 Days</strong>
+                </div>
+              </div>
+            </div>
 
             <ul className="hero-checklist">
               <li>
-                <CheckCircle2 size={19} /> Indian &amp; US Numbers
+                <WhatsAppIcon size={18} /> WhatsApp &amp; Business Ready
               </li>
               <li>
-                <CheckCircle2 size={19} /> Instant Activation
+                <CheckCircle2 size={18} /> Instant UPI QR Activation
               </li>
               <li>
-                <CheckCircle2 size={19} /> 100% Secure
+                <CheckCircle2 size={18} /> 100% Encrypted &amp; Private
               </li>
               <li>
-                <CheckCircle2 size={19} /> 24/7 Support
+                <CheckCircle2 size={18} /> 24/7 Priority Support
               </li>
             </ul>
 
@@ -126,38 +185,96 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               <button
                 type="button"
                 className="btn-primary-lg"
-                onClick={() => onOpenAuth('login')}
+                onClick={() => onOpenAuth('signup')}
               >
-                Login
+                <span>Create Account</span>
+                <ArrowRight size={18} />
               </button>
               <button
                 type="button"
                 className="btn-outline-lg"
-                onClick={() => onOpenAuth('signup')}
+                onClick={() => onOpenAuth('login')}
               >
-                Sign Up
+                Login to Dashboard
               </button>
             </div>
           </div>
 
           <div className="hero-right" aria-hidden="true">
-            <div className="hero-phone-visual">
-              <div className="hero-shield-badge">
-                <Lock size={34} />
+            <div className="hero-showcase-card">
+              <div className="showcase-top-bar">
+                <span className="showcase-status">
+                  <span className="live-pulse" /> Active Line
+                </span>
+                <span className="showcase-time">
+                  <Clock size={13} /> 30-Day Validity
+                </span>
               </div>
-              <div className="hero-float-card card-top">
-                <span className="float-dot" />
-                <span>+1 201 555 0123</span>
+
+              <div className="showcase-shield-wrap">
+                <div className="showcase-shield">
+                  <Lock size={30} />
+                </div>
+                <h3>Protected Identity</h3>
+                <p>Calls • SMS • WhatsApp • OTP</p>
               </div>
-              <div className="hero-float-card card-mid">
-                <span className="otp-label">OTP</span>
-                <strong>123456</strong>
+
+              <div className="showcase-numbers-preview">
+                <div className="preview-line">
+                  <div className="preview-left">
+                    <IndiaFlag size={24} />
+                    <div>
+                      <strong>+91 98765 43210</strong>
+                      <span>India • ₹150</span>
+                    </div>
+                  </div>
+                  <span className="wa-chip">
+                    <WhatsAppIcon size={14} /> Ready
+                  </span>
+                </div>
+
+                <div className="preview-line">
+                  <div className="preview-left">
+                    <UsaFlag size={24} />
+                    <div>
+                      <strong>+1 201 555 0123</strong>
+                      <span>USA • ₹250</span>
+                    </div>
+                  </div>
+                  <span className="wa-chip">
+                    <WhatsAppIcon size={14} /> Ready
+                  </span>
+                </div>
               </div>
-              <div className="hero-float-card card-bottom">
-                <Headphones size={15} />
-                <span>+91 98765 43210 • Active</span>
+
+              <div className="showcase-otp-toast">
+                <WhatsAppIcon size={18} />
+                <div>
+                  <span>WhatsApp Verification Code</span>
+                  <strong>OTP: 482-910 • Delivered Instantly</strong>
+                </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Bottom Trust Strip */}
+        <div className="desktop-trust-strip">
+          <div className="trust-item">
+            <ShieldCheck size={20} />
+            <span>Zero SIM Exposure</span>
+          </div>
+          <div className="trust-item">
+            <Globe size={20} />
+            <span>India &amp; USA Coverage</span>
+          </div>
+          <div className="trust-item">
+            <WhatsAppIcon size={20} />
+            <span>WhatsApp Compatible</span>
+          </div>
+          <div className="trust-item">
+            <Headphones size={20} />
+            <span>Direct WhatsApp Help</span>
           </div>
         </div>
       </section>
