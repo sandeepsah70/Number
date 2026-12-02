@@ -34,15 +34,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </div>
 
           <div className="landing-nav-actions">
-            <a
-              href={getWhatsAppSupportUrl()}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-wa-outline"
-            >
-              <WhatsAppIcon size={17} />
-              <span>WhatsApp Support</span>
-            </a>
             <button
               type="button"
               className="btn-ghost"
@@ -75,8 +66,8 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </div>
           <h1 className="splash-title">Virtual Number</h1>
           <p className="splash-subtitle">
-            Private Indian &amp; US virtual numbers for WhatsApp, Calls, SMS
-            &amp; OTP verification.
+            Private Indian &amp; US virtual numbers for Calls, SMS &amp; OTP
+            verification. Keep your personal number private.
           </p>
 
           <div className="splash-price-strip">
@@ -98,12 +89,12 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
           <div className="splash-pillars">
             <div className="splash-pillar">
-              <WhatsAppIcon size={20} />
-              <span>WhatsApp Ready</span>
-            </div>
-            <div className="splash-pillar">
               <ShieldCheck size={20} />
               <span>100% Private</span>
+            </div>
+            <div className="splash-pillar">
+              <Globe size={20} />
+              <span>IN &amp; US</span>
             </div>
             <div className="splash-pillar">
               <Zap size={20} />
@@ -136,7 +127,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         <div className="desktop-hero-grid">
           <div className="hero-left">
             <span className="hero-pill">
-              <Sparkles size={14} /> WhatsApp, Calls &amp; OTP Ready Numbers
+              <Sparkles size={14} /> Calls, SMS &amp; OTP Ready Virtual Numbers
             </span>
             <h1 className="hero-heading">
               Private Virtual Numbers
@@ -145,7 +136,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             </h1>
             <p className="hero-description">
               Get dedicated Indian (₹150) and US (₹250) virtual numbers for
-              WhatsApp, business communication, and instant OTP verification —
+              calls, business communication, and instant OTP verification —
               without exposing your personal SIM.
             </p>
 
@@ -168,16 +159,16 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
             <ul className="hero-checklist">
               <li>
-                <WhatsAppIcon size={18} /> WhatsApp &amp; Business Ready
+                <CheckCircle2 size={18} /> Indian &amp; US Numbers
               </li>
               <li>
-                <CheckCircle2 size={18} /> Instant UPI QR Activation
+                <CheckCircle2 size={18} /> Easy QR Code Payment
               </li>
               <li>
                 <CheckCircle2 size={18} /> 100% Encrypted &amp; Private
               </li>
               <li>
-                <CheckCircle2 size={18} /> 24/7 Priority Support
+                <CheckCircle2 size={18} /> 24/7 Customer Support
               </li>
             </ul>
 
@@ -216,7 +207,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
                   <Lock size={30} />
                 </div>
                 <h3>Protected Identity</h3>
-                <p>Calls • SMS • WhatsApp • OTP</p>
+                <p>Calls • SMS • Instant OTP</p>
               </div>
 
               <div className="showcase-numbers-preview">
@@ -225,12 +216,10 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
                     <IndiaFlag size={24} />
                     <div>
                       <strong>+91 98765 43210</strong>
-                      <span>India • ₹150</span>
+                      <span>India • ₹150 / 30 Days</span>
                     </div>
                   </div>
-                  <span className="wa-chip">
-                    <WhatsAppIcon size={14} /> Ready
-                  </span>
+                  <span className="ready-chip">Available</span>
                 </div>
 
                 <div className="preview-line">
@@ -238,20 +227,18 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
                     <UsaFlag size={24} />
                     <div>
                       <strong>+1 201 555 0123</strong>
-                      <span>USA • ₹250</span>
+                      <span>USA • ₹250 / 30 Days</span>
                     </div>
                   </div>
-                  <span className="wa-chip">
-                    <WhatsAppIcon size={14} /> Ready
-                  </span>
+                  <span className="ready-chip">Available</span>
                 </div>
               </div>
 
               <div className="showcase-otp-toast">
-                <WhatsAppIcon size={18} />
+                <ShieldCheck size={20} color="#2563eb" />
                 <div>
-                  <span>WhatsApp Verification Code</span>
-                  <strong>OTP: 482-910 • Delivered Instantly</strong>
+                  <span>Instant Verification Code</span>
+                  <strong>OTP: 482-910 • Delivered Securely</strong>
                 </div>
               </div>
             </div>
@@ -269,15 +256,27 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             <span>India &amp; USA Coverage</span>
           </div>
           <div className="trust-item">
-            <WhatsAppIcon size={20} />
-            <span>WhatsApp Compatible</span>
+            <Zap size={20} />
+            <span>Fast Verification</span>
           </div>
           <div className="trust-item">
             <Headphones size={20} />
-            <span>Direct WhatsApp Help</span>
+            <span>24/7 Customer Support</span>
           </div>
         </div>
       </section>
+
+      {/* Customer Support Floating WhatsApp Icon Only */}
+      <a
+        href={getWhatsAppSupportUrl()}
+        target="_blank"
+        rel="noreferrer"
+        className="floating-wa-btn landing-wa-btn"
+        aria-label="Customer Support on WhatsApp"
+        title="Customer Support (WhatsApp)"
+      >
+        <WhatsAppIcon size={28} />
+      </a>
     </div>
   )
 }

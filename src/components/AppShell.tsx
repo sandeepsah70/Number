@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 import {
   AlertCircle,
@@ -53,7 +53,7 @@ type AppTab =
   | 'buy'
   | 'details'
   | 'payment'
-  | 'payment-success'
+  | 'payment-pending'
   | 'my-numbers'
   | 'payments'
   | 'profile'
@@ -114,6 +114,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
   // Orders state
   const [orders, setOrders] = useState<NumberOrder[]>([])
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const [refreshingOrders, setRefreshingOrders] = useState(false)
 
   // QR-only payment form state
   const [utrNumber, setUtrNumber] = useState('')
@@ -141,6 +142,24 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
     }, 1000)
     return () => window.clearInterval(interval)
   }, [activeTab])
+
+  const fetchOrdersOnly = useCallback(async () => {
+    const { data } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+    return (data as NumberOrder[] | null) ?? null
+  }, [user.id])
+
+  const handleRefreshOrders = async () => {
+    setRefreshingOrders(true)
+    const fresh = await fetchOrdersOnly()
+    if (fresh) {
+      setOrders(fresh)
+    }
+    setRefreshingOrders(false)
+  }
 
   // Load profile & orders from Supabase
   useEffect(() => {
@@ -260,7 +279,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
       const created = data as NumberOrder
       setLastSubmittedOrder(created)
       setOrders((prev) => [created, ...prev])
-      setActiveTab('payment-success')
+      setActiveTab('payment-pending')
     } catch (err) {
       setPaymentError(
         err instanceof Error ? err.message : 'Unable to submit payment.'
@@ -345,8 +364,8 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
         return 'Number Details'
       case 'payment':
         return 'QR Code Payment'
-      case 'payment-success':
-        return 'Payment Submitted'
+      case 'payment-pending':
+        return 'Payment Pending'
       case 'my-numbers':
         return 'My Numbers'
       case 'payments':
@@ -354,7 +373,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
       case 'profile':
         return 'Account Profile'
       case 'help':
-        return 'Help & WhatsApp Support'
+        return 'Customer Support'
     }
   }
 
@@ -393,6 +412,19 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
     })}`
   }
 
+  const getStatusLabel = (status: NumberOrder['status']) => {
+    switch (status) {
+      case 'active':
+        return 'Successful'
+      case 'pending':
+        return 'Pending'
+      case 'rejected':
+        return 'Rejected'
+      case 'expired':
+        return 'Expired'
+    }
+  }
+
   return (
     <div className="dashboard-layout">
       {/* PC Executive Dark Sidebar */}
@@ -404,7 +436,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
             </span>
             <div>
               <span className="sidebar-brand-name">Virtual Number</span>
-              <span className="sidebar-brand-sub">WhatsApp &amp; OTP</span>
+              <span className="sidebar-brand-sub">Calls, SMS &amp; OTP</span>
             </div>
           </div>
 
@@ -458,18 +490,8 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
               onClick={() => setActiveTab('help')}
             >
               <HelpCircle size={18} />
-              <span>Help &amp; Support</span>
+              <span>Customer Support</span>
             </button>
-
-            <a
-              href={getWhatsAppSupportUrl()}
-              target="_blank"
-              rel="noreferrer"
-              className="sidebar-link wa-sidebar-link"
-            >
-              <WhatsAppIcon size={18} />
-              <span>WhatsApp Help</span>
-            </a>
 
             {userIsAdmin && (
               <button
@@ -536,15 +558,6 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                 Admin
               </button>
             )}
-            <a
-              href={getWhatsAppSupportUrl()}
-              target="_blank"
-              rel="noreferrer"
-              className="mobile-icon-btn"
-              aria-label="WhatsApp Support"
-            >
-              <WhatsAppIcon size={19} />
-            </a>
             <button
               type="button"
               className="mobile-icon-btn"
@@ -578,17 +591,6 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
               <span>{currentTime}</span>
             </span>
 
-            <a
-              href={getWhatsAppSupportUrl()}
-              target="_blank"
-              rel="noreferrer"
-              className="pc-wa-btn"
-              title="Chat on WhatsApp"
-            >
-              <WhatsAppIcon size={17} />
-              <span>WhatsApp</span>
-            </a>
-
             <button
               type="button"
               className="pc-user-pill"
@@ -611,12 +613,12 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
               <div className="pro-hero-banner">
                 <div className="pro-hero-text">
                   <span className="pro-hero-chip">
-                    <WhatsAppIcon size={14} /> WhatsApp, Calls &amp; OTP Ready
+                    <ShieldCheck size={14} /> Calls, SMS &amp; OTP Ready
                   </span>
                   <h2>Your Privacy, Our Priority</h2>
                   <p>
                     Choose an Indian (₹150) or US (₹250) virtual number with
-                    30-day validity and instant UPI QR activation.
+                    30-day validity and simple QR code payment.
                   </p>
                 </div>
                 <div className="pro-hero-stats">
@@ -631,7 +633,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                 </div>
               </div>
 
-              {/* Country Pricing Cards (Both in Indian Rupees!) */}
+              {/* Country Pricing Cards (Both in Indian Rupees) */}
               <div className="country-cards-grid">
                 <div className="country-card">
                   <div className="country-card-header">
@@ -646,12 +648,10 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                         </p>
                       </div>
                     </div>
-                    <span className="wa-compat-badge">
-                      <WhatsAppIcon size={14} /> WhatsApp
-                    </span>
+                    <span className="plan-badge">Popular</span>
                   </div>
                   <p className="country-desc">
-                    +91 dedicated number for WhatsApp, Calls, SMS &amp; OTP.
+                    +91 dedicated virtual number for Calls, SMS &amp; OTP.
                   </p>
                   <button
                     type="button"
@@ -675,13 +675,10 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                         </p>
                       </div>
                     </div>
-                    <span className="wa-compat-badge">
-                      <WhatsAppIcon size={14} /> WhatsApp
-                    </span>
+                    <span className="plan-badge">International</span>
                   </div>
                   <p className="country-desc">
-                    +1 premium USA number in Indian Rupees — WhatsApp &amp; OTP
-                    ready.
+                    +1 dedicated USA virtual number in Indian Rupees (₹250).
                   </p>
                   <button
                     type="button"
@@ -697,13 +694,6 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
               <section className="why-choose-section">
                 <div className="why-grid">
                   <div className="why-card">
-                    <WhatsAppIcon size={22} />
-                    <div>
-                      <strong>WhatsApp Verified</strong>
-                      <span>Personal &amp; Business</span>
-                    </div>
-                  </div>
-                  <div className="why-card">
                     <ShieldCheck size={22} className="why-icon" />
                     <div>
                       <strong>100% Secure</strong>
@@ -718,10 +708,17 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     </div>
                   </div>
                   <div className="why-card">
+                    <Phone size={22} className="why-icon" />
+                    <div>
+                      <strong>Calls &amp; OTP</strong>
+                      <span>30-day validity</span>
+                    </div>
+                  </div>
+                  <div className="why-card">
                     <Headphones size={22} className="why-icon" />
                     <div>
                       <strong>24/7 Support</strong>
-                      <span>Direct WhatsApp help</span>
+                      <span>Dedicated helpdesk</span>
                     </div>
                   </div>
                 </div>
@@ -766,9 +763,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                             <span className="number-price-tag">
                               {item.priceDisplay}
                             </span>
-                            <span className="wa-inline-tag">
-                              <WhatsAppIcon size={13} /> WhatsApp
-                            </span>
+                            <span className="validity-tag">30 Days</span>
                           </div>
                         </div>
                       </div>
@@ -822,9 +817,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                           <span className="number-price-tag">
                             {item.priceDisplay}
                           </span>
-                          <span className="wa-inline-tag">
-                            <WhatsAppIcon size={13} /> WhatsApp
-                          </span>
+                          <span className="validity-tag">30 Days</span>
                         </div>
                       </div>
                     </div>
@@ -870,25 +863,23 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       INR / 30 Days Validity
                     </span>
                   </div>
-                  <span className="wa-compat-badge">
-                    <WhatsAppIcon size={15} /> WhatsApp Ready
-                  </span>
+                  <span className="plan-badge">30 Days Plan</span>
                 </div>
 
                 <div className="features-box">
                   <h3>Included Features</h3>
                   <ul className="features-list">
                     <li>
-                      <WhatsAppIcon size={18} />
-                      <span>WhatsApp &amp; WhatsApp Business Ready</span>
-                    </li>
-                    <li>
                       <CheckCircle2 size={18} className="green-check" />
                       <span>Receive Incoming Calls</span>
                     </li>
                     <li>
                       <CheckCircle2 size={18} className="green-check" />
-                      <span>Receive SMS &amp; Verification OTPs</span>
+                      <span>Receive SMS Messages</span>
+                    </li>
+                    <li>
+                      <CheckCircle2 size={18} className="green-check" />
+                      <span>Receive Verification OTPs</span>
                     </li>
                     <li>
                       <CheckCircle2 size={18} className="green-check" />
@@ -903,7 +894,9 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   onClick={openPaymentScreen}
                 >
                   <QrCode size={18} />
-                  <span>Proceed to QR Payment ({selectedNumber.priceDisplay})</span>
+                  <span>
+                    Proceed to QR Payment ({selectedNumber.priceDisplay})
+                  </span>
                 </button>
               </div>
             </div>
@@ -913,7 +906,6 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
           {activeTab === 'payment' && selectedNumber && (
             <div className="payment-grid">
               <div className="detail-card">
-                {/* Selected Number & Price Strip */}
                 <div className="payment-summary-strip">
                   <div className="number-card-info">
                     <CountryFlagIcon
@@ -923,7 +915,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     <div>
                       <div className="number-text">{selectedNumber.number}</div>
                       <div className="number-sub">
-                        {selectedNumber.countryLabel} • WhatsApp Ready
+                        {selectedNumber.countryLabel} • 30 Days Validity
                       </div>
                     </div>
                   </div>
@@ -1001,14 +993,14 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   <QrCode size={15} /> Payment Mode: QR Code Only
                 </div>
                 <h3 className="payment-section-title">
-                  Verify Your QR Payment
+                  Submit Your UTR Number
                 </h3>
                 <p className="payment-help-text">
-                  1. Scan the QR code using Paytm, PhonePe, Google Pay, or BHIM
-                  and pay exactly <strong>{selectedNumber.priceDisplay}</strong>
-                  .<br />
-                  2. Enter your <strong>12-digit UTR / Transaction ID</strong>{' '}
-                  below before the timer ends.
+                  1. Scan the QR code using any UPI app and pay exactly{' '}
+                  <strong>{selectedNumber.priceDisplay}</strong>.<br />
+                  2. Enter your <strong>UTR / UPI Transaction ID</strong> below.
+                  Your payment status will stay <strong>Pending</strong> until
+                  verified by Admin.
                 </p>
 
                 {paymentError && (
@@ -1021,7 +1013,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                 <form className="vn-form" onSubmit={handleSubmitPayment}>
                   <div className="vn-field">
                     <label htmlFor="utr-input">
-                      UTR / UPI Reference ID <span className="req-star">*</span>
+                      UTR / UPI Transaction ID <span className="req-star">*</span>
                     </label>
                     <div className="vn-input-box">
                       <CreditCard size={17} className="vn-input-icon" />
@@ -1045,47 +1037,41 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     {submittingOrder ? (
                       <>
                         <Loader2 size={18} className="spin" />
-                        <span>Submitting Payment...</span>
+                        <span>Submitting UTR...</span>
                       </>
                     ) : (
-                      <span>Confirm QR Payment ({selectedNumber.priceDisplay})</span>
+                      <span>Submit Payment ({selectedNumber.priceDisplay})</span>
                     )}
                   </button>
                 </form>
 
                 <div className="payment-help-footer">
-                  <a
-                    href={getWhatsAppSupportUrl(
-                      `Hello! I am paying ${selectedNumber.priceDisplay} via QR for ${selectedNumber.number}.`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="wa-help-inline"
-                  >
-                    <WhatsAppIcon size={17} />
-                    <span>Need help? Chat on WhatsApp</span>
-                  </a>
                   <p className="secure-footnote">
-                    <Lock size={13} /> Encrypted &amp; verified by Admin
+                    <Lock size={13} /> Payment status updates to Successful once
+                    approved by Admin.
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          {/* PAYMENT SUBMITTED / SUCCESS VIEW */}
-          {activeTab === 'payment-success' && lastSubmittedOrder && (
+          {/* PAYMENT PENDING VIEW (stays Pending until Admin marks Successful!) */}
+          {activeTab === 'payment-pending' && lastSubmittedOrder && (
             <div className="narrow-panel">
               <div className="detail-card success-card">
-                <div className="success-circle">
-                  <Check size={36} />
+                <div className="pending-circle">
+                  <Clock size={36} />
                 </div>
-                <h2>QR Payment Submitted!</h2>
+                <span className="status-badge status-pending large-pill">
+                  Payment Pending Verification
+                </span>
+                <h2 style={{ marginTop: 12 }}>Payment Pending</h2>
                 <p className="success-subtitle">
                   Your UTR <strong>{lastSubmittedOrder.utr_number}</strong> was
-                  recorded at{' '}
+                  submitted on{' '}
                   <strong>{formatDateTime(lastSubmittedOrder.created_at)}</strong>
-                  . Admin will verify and activate your virtual number shortly.
+                  . Status is currently <strong>Pending</strong> and will change
+                  to <strong>Successful</strong> once verified by Admin.
                 </p>
 
                 <div className="success-number-box">
@@ -1098,23 +1084,13 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       {lastSubmittedOrder.virtual_number}
                     </div>
                     <div className="number-sub">
-                      {lastSubmittedOrder.price_display} • Pending Verification
+                      {lastSubmittedOrder.price_display} • UTR:{' '}
+                      {lastSubmittedOrder.utr_number}
                     </div>
                   </div>
                 </div>
 
                 <div className="success-actions">
-                  <a
-                    href={getWhatsAppSupportUrl(
-                      `Hello! I paid ${lastSubmittedOrder.price_display} via QR for ${lastSubmittedOrder.virtual_number}. UTR: ${lastSubmittedOrder.utr_number}`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-wa-full"
-                  >
-                    <WhatsAppIcon size={18} />
-                    <span>Send UTR on WhatsApp for Fast Approval</span>
-                  </a>
                   <button
                     type="button"
                     className="vn-primary-btn full-width-btn"
@@ -1123,7 +1099,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       setActiveTab('my-numbers')
                     }}
                   >
-                    View My Numbers
+                    Check Order Status
                   </button>
                   <button
                     type="button"
@@ -1140,20 +1116,35 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
           {/* MY NUMBERS VIEW */}
           {activeTab === 'my-numbers' && (
             <div className="content-stack">
-              <div className="segmented-tabs compact-tabs">
+              <div className="available-header">
+                <div className="segmented-tabs compact-tabs">
+                  <button
+                    type="button"
+                    className={`segmented-tab ${numbersFilter === 'active' ? 'active' : ''}`}
+                    onClick={() => setNumbersFilter('active')}
+                  >
+                    Successful ({activeOrders.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-tab ${numbersFilter === 'other' ? 'active' : ''}`}
+                    onClick={() => setNumbersFilter('other')}
+                  >
+                    Pending / History ({otherOrders.length})
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  className={`segmented-tab ${numbersFilter === 'active' ? 'active' : ''}`}
-                  onClick={() => setNumbersFilter('active')}
+                  className="btn-ghost"
+                  onClick={() => void handleRefreshOrders()}
+                  disabled={refreshingOrders}
                 >
-                  Active ({activeOrders.length})
-                </button>
-                <button
-                  type="button"
-                  className={`segmented-tab ${numbersFilter === 'other' ? 'active' : ''}`}
-                  onClick={() => setNumbersFilter('other')}
-                >
-                  Pending / History ({otherOrders.length})
+                  <RefreshCw
+                    size={15}
+                    className={refreshingOrders ? 'spin' : ''}
+                  />
+                  <span>Refresh Status</span>
                 </button>
               </div>
 
@@ -1169,11 +1160,12 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   <h3>
                     {numbersFilter === 'active'
                       ? 'No Active Numbers Yet'
-                      : 'No Pending or Expired Numbers'}
+                      : 'No Pending or Rejected Orders'}
                   </h3>
                   <p>
-                    Select an Indian (₹150) or US (₹250) WhatsApp-ready number
-                    to get started.
+                    {numbersFilter === 'active'
+                      ? 'Once Admin approves your QR payment, your number will appear here as Successful.'
+                      : 'Select an Indian (₹150) or US (₹250) virtual number to place an order.'}
                   </p>
                   <button
                     type="button"
@@ -1206,18 +1198,12 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       </div>
                       <div className="my-number-meta">
                         <span className={`status-badge status-${ord.status}`}>
-                          {ord.status === 'active'
-                            ? 'Active'
-                            : ord.status === 'pending'
-                              ? 'Pending'
-                              : ord.status === 'rejected'
-                                ? 'Rejected'
-                                : 'Expired'}
+                          {getStatusLabel(ord.status)}
                         </span>
                         <span className="expiry-text">
                           {ord.status === 'active'
                             ? getExpiryLabel(ord.expires_at)
-                            : 'QR Payment'}
+                            : 'Awaiting Admin'}
                         </span>
                       </div>
                     </div>
@@ -1230,6 +1216,22 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
           {/* PAYMENTS HISTORY VIEW */}
           {activeTab === 'payments' && (
             <div className="content-stack">
+              <div className="available-header">
+                <h3 className="section-label">Your QR Payment History</h3>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => void handleRefreshOrders()}
+                  disabled={refreshingOrders}
+                >
+                  <RefreshCw
+                    size={15}
+                    className={refreshingOrders ? 'spin' : ''}
+                  />
+                  <span>Refresh Status</span>
+                </button>
+              </div>
+
               {loadingOrders ? (
                 <div className="empty-state-card">
                   <Loader2 size={24} className="spin" />
@@ -1240,8 +1242,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   <CreditCard size={32} className="empty-icon" />
                   <h3>No Payments Yet</h3>
                   <p>
-                    Your QR code payment receipts and timestamps will appear
-                    here.
+                    Your QR code payment receipts and statuses will appear here.
                   </p>
                 </div>
               ) : (
@@ -1279,7 +1280,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                               <span
                                 className={`status-badge status-${ord.status}`}
                               >
-                                {ord.status}
+                                {getStatusLabel(ord.status)}
                               </span>
                             </td>
                             <td>{formatDateTime(ord.created_at)}</td>
@@ -1305,7 +1306,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     <h2 className="profile-name">{displayName}</h2>
                     <p className="profile-email">{user.email}</p>
                     <span className="profile-phone-pill">
-                      <WhatsAppIcon size={13} /> {phone || 'Phone required'}
+                      <Phone size={13} /> {phone || 'Phone required'}
                     </span>
                   </div>
                 </div>
@@ -1343,7 +1344,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
 
                   <div className="vn-field">
                     <label htmlFor="prof-phone">
-                      Phone / WhatsApp Number <span className="req-star">*</span>
+                      Phone Number <span className="req-star">*</span>
                     </label>
                     <div className="vn-input-box">
                       <Phone size={17} className="vn-input-icon" />
@@ -1412,18 +1413,16 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     </span>
                     <ChevronRight size={17} />
                   </button>
-                  <a
-                    href={getWhatsAppSupportUrl()}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="profile-menu-item wa-menu-item"
+                  <button
+                    type="button"
+                    className="profile-menu-item"
+                    onClick={() => setActiveTab('help')}
                   >
                     <span>
-                      <WhatsAppIcon size={17} /> WhatsApp Support (
-                      {SUPPORT_WHATSAPP_DISPLAY})
+                      <HelpCircle size={17} /> Customer Support
                     </span>
                     <ChevronRight size={17} />
-                  </a>
+                  </button>
                   <button
                     type="button"
                     className="profile-menu-item danger"
@@ -1440,19 +1439,19 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
             </div>
           )}
 
-          {/* HELP & SUPPORT VIEW */}
+          {/* CUSTOMER SUPPORT VIEW */}
           {activeTab === 'help' && (
             <div className="narrow-panel">
               <div className="detail-card">
-                <h2 className="section-label">Help &amp; WhatsApp Support</h2>
+                <h2 className="section-label">Customer Support</h2>
                 <div className="faq-list">
                   <div className="faq-item">
                     <h4>
-                      <WhatsAppIcon size={17} /> Direct WhatsApp Support
+                      <WhatsAppIcon size={18} /> WhatsApp Customer Support
                     </h4>
                     <p>
-                      Need quick activation or help with your order? Message us
-                      directly on WhatsApp at{' '}
+                      Need help with your virtual number or payment
+                      verification? Contact our support team on WhatsApp at{' '}
                       <strong>{SUPPORT_WHATSAPP_DISPLAY}</strong>.
                     </p>
                     <a
@@ -1463,7 +1462,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       style={{ marginTop: 12 }}
                     >
                       <WhatsAppIcon size={18} />
-                      <span>Chat on WhatsApp</span>
+                      <span>Chat with Customer Support</span>
                     </a>
                   </div>
                   <div className="faq-item">
@@ -1471,18 +1470,20 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       <QrCode size={16} /> QR Code Only Payment
                     </h4>
                     <p>
-                      Pay via QR code only to <strong>{UPI_MERCHANT_NAME}</strong>{' '}
-                      (<code>{UPI_ID}</code>): ₹150 for Indian Numbers, ₹250 for
+                      Pay via QR code only to{' '}
+                      <strong>{UPI_MERCHANT_NAME}</strong> (
+                      <code>{UPI_ID}</code>): ₹150 for Indian Numbers, ₹250 for
                       US Numbers.
                     </p>
                   </div>
                   <div className="faq-item">
                     <h4>
-                      <Clock size={16} /> Activation Time
+                      <Clock size={16} /> Verification Status
                     </h4>
                     <p>
-                      Once you submit your UTR ID within the 5-minute QR window,
-                      your number is verified and activated promptly.
+                      After submitting your UTR number, your payment shows as{' '}
+                      <strong>Pending</strong> until verified and marked{' '}
+                      <strong>Successful</strong> by Admin.
                     </p>
                   </div>
                 </div>
@@ -1491,16 +1492,16 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
           )}
         </main>
 
-        {/* Floating WhatsApp Support Button */}
+        {/* Customer Support Floating WhatsApp Button Only */}
         <a
           href={getWhatsAppSupportUrl()}
           target="_blank"
           rel="noreferrer"
           className="floating-wa-btn"
-          aria-label="Chat on WhatsApp Support"
-          title="WhatsApp Support"
+          aria-label="Customer Support on WhatsApp"
+          title="Customer Support (WhatsApp)"
         >
-          <WhatsAppIcon size={26} />
+          <WhatsAppIcon size={28} />
         </a>
 
         {/* Mobile Bottom Navigation */}

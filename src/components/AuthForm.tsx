@@ -13,7 +13,6 @@ import {
   User,
 } from 'lucide-react'
 import { recordLoginActivity, supabase } from '../lib/supabase'
-import { WhatsAppIcon } from './BrandIcons'
 
 type AuthMode = 'login' | 'signup'
 
@@ -277,7 +276,7 @@ export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
           {mode === 'signup' && (
             <div className="vn-field">
               <label htmlFor="vn-phone">
-                Phone / WhatsApp Number <span className="req-star">*</span>
+                Phone Number <span className="req-star">*</span>
               </label>
               <div className="vn-input-box">
                 <Phone size={17} className="vn-input-icon" />
@@ -361,11 +360,6 @@ export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
             )}
           </button>
         </form>
-
-        <div className="auth-wa-note">
-          <WhatsAppIcon size={16} />
-          <span>India (₹150) &amp; US (₹250) WhatsApp-ready virtual numbers</span>
-        </div>
 
         <div className="auth-switch-footer">
           {mode === 'login' ? (
