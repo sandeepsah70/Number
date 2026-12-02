@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import {
   AlertCircle,
-  ArrowRight,
+  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -9,20 +9,24 @@ import {
   Lock,
   Mail,
   Phone,
-  ShieldCheck,
   User,
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import { recordLoginActivity, supabase } from '../lib/supabase'
 
 type AuthMode = 'login' | 'signup'
+
+interface AuthFormProps {
+  initialMode?: AuthMode
+  onBack?: () => void
+}
 
 interface FeedbackState {
   type: 'error' | 'success'
   message: string
 }
 
-export function AuthForm() {
-  const [mode, setMode] = useState<AuthMode>('login')
+export function AuthForm({ initialMode = 'login', onBack }: AuthFormProps) {
+  const [mode, setMode] = useState<AuthMode>(initialMode)
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -45,10 +49,28 @@ export function AuthForm() {
     const trimmedEmail = email.trim().toLowerCase()
     const trimmedName = fullName.trim()
     const trimmedPhone = phone.trim()
+    const phoneDigits = trimmedPhone.replace(/\D/g, '')
 
-    if (!trimmedEmail) {
-      setFeedback({ type: 'error', message: 'Please enter your email address.' })
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setFeedback({
+        type: 'error',
+        message: 'Please enter a valid email address.',
+      })
       return
+    }
+
+    if (mode === 'signup') {
+      if (!trimmedName) {
+        setFeedback({ type: 'error', message: 'Please enter your full name.' })
+        return
+      }
+      if (!trimmedPhone || phoneDigits.length < 10) {
+        setFeedback({
+          type: 'error',
+          message: 'Please enter a valid 10-digit phone number (required).',
+        })
+        return
+      }
     }
 
     if (password.length < 6) {
@@ -59,15 +81,9 @@ export function AuthForm() {
       return
     }
 
-    if (mode === 'signup') {
-      if (!trimmedName) {
-        setFeedback({ type: 'error', message: 'Please enter your full name.' })
-        return
-      }
-      if (password !== confirmPassword) {
-        setFeedback({ type: 'error', message: 'Passwords do not match.' })
-        return
-      }
+    if (mode === 'signup' && password !== confirmPassword) {
+      setFeedback({ type: 'error', message: 'Passwords do not match.' })
+      return
     }
 
     setLoading(true)
@@ -80,7 +96,7 @@ export function AuthForm() {
           options: {
             data: {
               full_name: trimmedName,
-              phone: trimmedPhone || null,
+              phone: trimmedPhone,
             },
           },
         })
@@ -91,33 +107,33 @@ export function AuthForm() {
         }
 
         if (data.session && data.user) {
-          // Ensure profile fields are synced right away
           await supabase.from('profiles').upsert(
             {
               id: data.user.id,
               full_name: trimmedName,
               email: trimmedEmail,
-              phone: trimmedPhone || null,
+              phone: trimmedPhone,
+              last_login_at: new Date().toISOString(),
             },
             { onConflict: 'id' }
           )
 
           setFeedback({
             type: 'success',
-            message: 'Account created and saved to Supabase! Signing you in...',
+            message: 'Account created! Redirecting to dashboard...',
           })
         } else {
           setFeedback({
             type: 'success',
             message:
-              'Account created! Please check your email inbox to confirm your address before logging in.',
+              'Account created! Please check your email inbox to confirm before logging in.',
           })
           setMode('login')
           setPassword('')
           setConfirmPassword('')
         }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: trimmedEmail,
           password,
         })
@@ -125,6 +141,10 @@ export function AuthForm() {
         if (error) {
           setFeedback({ type: 'error', message: error.message })
           return
+        }
+
+        if (data.user) {
+          await recordLoginActivity(data.user)
         }
       }
     } catch (err) {
@@ -141,28 +161,38 @@ export function AuthForm() {
   }
 
   return (
-    <div className="auth-shell">
+    <div className="auth-page">
       <div className="auth-card">
-        <div className="brand-header">
-          <div className="brand-badge">
-            <ShieldCheck size={22} />
+        {onBack && (
+          <button
+            type="button"
+            className="auth-back-btn"
+            onClick={onBack}
+            aria-label="Back to home"
+          >
+            <ArrowLeft size={18} />
+            <span>Back</span>
+          </button>
+        )}
+
+        <div className="auth-logo-block">
+          <div className="vn-logo-square">
+            <Phone size={26} />
           </div>
-          <div>
-            <h1 className="brand-title">Number</h1>
-            <p className="brand-subtitle">
-              {mode === 'login'
-                ? 'Welcome back. Sign in to your account.'
-                : 'Create your account — synced directly with Supabase.'}
-            </p>
-          </div>
+          <h1 className="auth-heading">Virtual Number</h1>
+          <p className="auth-subheading">
+            {mode === 'login'
+              ? 'Login to your account'
+              : 'Create your account'}
+          </p>
         </div>
 
-        <div className="mode-tabs" role="tablist" aria-label="Authentication mode">
+        <div className="segmented-tabs" role="tablist" aria-label="Auth mode">
           <button
             type="button"
             role="tab"
             aria-selected={mode === 'login'}
-            className={`mode-tab ${mode === 'login' ? 'active' : ''}`}
+            className={`segmented-tab ${mode === 'login' ? 'active' : ''}`}
             onClick={() => switchMode('login')}
             disabled={loading}
           >
@@ -172,7 +202,7 @@ export function AuthForm() {
             type="button"
             role="tab"
             aria-selected={mode === 'signup'}
-            className={`mode-tab ${mode === 'signup' ? 'active' : ''}`}
+            className={`segmented-tab ${mode === 'signup' ? 'active' : ''}`}
             onClick={() => switchMode('signup')}
             disabled={loading}
           >
@@ -182,31 +212,31 @@ export function AuthForm() {
 
         {feedback && (
           <div
-            className={`alert ${feedback.type === 'error' ? 'alert-error' : 'alert-success'}`}
+            className={`vn-alert ${feedback.type === 'error' ? 'vn-alert-error' : 'vn-alert-success'}`}
             role="alert"
           >
             {feedback.type === 'error' ? (
-              <AlertCircle size={18} className="alert-icon" />
+              <AlertCircle size={18} className="vn-alert-icon" />
             ) : (
-              <CheckCircle2 size={18} className="alert-icon" />
+              <CheckCircle2 size={18} className="vn-alert-icon" />
             )}
             <span>{feedback.message}</span>
           </div>
         )}
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        <form className="vn-form" onSubmit={handleSubmit} noValidate>
           {mode === 'signup' && (
-            <div className="field-group">
-              <label htmlFor="full-name" className="field-label">
-                Full Name
+            <div className="vn-field">
+              <label htmlFor="vn-fullname">
+                Full Name <span className="req-star">*</span>
               </label>
-              <div className="input-wrap">
-                <User size={17} className="input-icon" />
+              <div className="vn-input-box">
+                <User size={17} className="vn-input-icon" />
                 <input
-                  id="full-name"
+                  id="vn-fullname"
                   type="text"
                   autoComplete="name"
-                  placeholder="Sandeep Sah"
+                  placeholder="Enter your full name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
@@ -216,14 +246,14 @@ export function AuthForm() {
             </div>
           )}
 
-          <div className="field-group">
-            <label htmlFor="email" className="field-label">
-              Email Address
+          <div className="vn-field">
+            <label htmlFor="vn-email">
+              Email Address <span className="req-star">*</span>
             </label>
-            <div className="input-wrap">
-              <Mail size={17} className="input-icon" />
+            <div className="vn-input-box">
+              <Mail size={17} className="vn-input-icon" />
               <input
-                id="email"
+                id="vn-email"
                 type="email"
                 autoComplete="email"
                 placeholder="you@example.com"
@@ -236,35 +266,38 @@ export function AuthForm() {
           </div>
 
           {mode === 'signup' && (
-            <div className="field-group">
-              <label htmlFor="phone" className="field-label">
-                Phone Number <span className="optional-tag">(Optional)</span>
+            <div className="vn-field">
+              <label htmlFor="vn-phone">
+                Phone Number <span className="req-star">*</span>
               </label>
-              <div className="input-wrap">
-                <Phone size={17} className="input-icon" />
+              <div className="vn-input-box">
+                <Phone size={17} className="vn-input-icon" />
                 <input
-                  id="phone"
+                  id="vn-phone"
                   type="tel"
                   autoComplete="tel"
                   placeholder="+91 98765 43210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  required
                   disabled={loading}
                 />
               </div>
             </div>
           )}
 
-          <div className="field-group">
-            <label htmlFor="password" className="field-label">
-              Password
+          <div className="vn-field">
+            <label htmlFor="vn-password">
+              Password <span className="req-star">*</span>
             </label>
-            <div className="input-wrap">
-              <Lock size={17} className="input-icon" />
+            <div className="vn-input-box">
+              <Lock size={17} className="vn-input-icon" />
               <input
-                id="password"
+                id="vn-password"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                autoComplete={
+                  mode === 'login' ? 'current-password' : 'new-password'
+                }
                 placeholder="Minimum 6 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -274,7 +307,7 @@ export function AuthForm() {
               />
               <button
                 type="button"
-                className="icon-btn"
+                className="vn-eye-btn"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 tabIndex={-1}
@@ -285,14 +318,14 @@ export function AuthForm() {
           </div>
 
           {mode === 'signup' && (
-            <div className="field-group">
-              <label htmlFor="confirm-password" className="field-label">
-                Confirm Password
+            <div className="vn-field">
+              <label htmlFor="vn-confirm-password">
+                Confirm Password <span className="req-star">*</span>
               </label>
-              <div className="input-wrap">
-                <Lock size={17} className="input-icon" />
+              <div className="vn-input-box">
+                <Lock size={17} className="vn-input-icon" />
                 <input
-                  id="confirm-password"
+                  id="vn-confirm-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   placeholder="Re-enter your password"
@@ -306,31 +339,30 @@ export function AuthForm() {
             </div>
           )}
 
-          <button type="submit" className="primary-btn" disabled={loading}>
+          <button type="submit" className="vn-submit-btn" disabled={loading}>
             {loading ? (
               <>
                 <Loader2 size={18} className="spin" />
-                <span>{mode === 'login' ? 'Signing in...' : 'Creating account...'}</span>
+                <span>
+                  {mode === 'login' ? 'Logging in...' : 'Creating account...'}
+                </span>
               </>
             ) : (
-              <>
-                <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
-                <ArrowRight size={18} />
-              </>
+              <span>{mode === 'login' ? 'Login' : 'Sign Up'}</span>
             )}
           </button>
         </form>
 
-        <div className="auth-footer">
+        <div className="auth-switch-footer">
           {mode === 'login' ? (
             <p>
               Don&apos;t have an account?{' '}
               <button
                 type="button"
-                className="link-btn"
+                className="vn-link-btn"
                 onClick={() => switchMode('signup')}
               >
-                Sign up
+                Sign Up
               </button>
             </p>
           ) : (
@@ -338,7 +370,7 @@ export function AuthForm() {
               Already have an account?{' '}
               <button
                 type="button"
-                className="link-btn"
+                className="vn-link-btn"
                 onClick={() => switchMode('login')}
               >
                 Login
