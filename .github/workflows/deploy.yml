@@ -34,11 +34,13 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Enable SPA and /admin route on GitHub Pages
+      - name: Enable SPA routes on GitHub Pages
         run: |
           cp dist/index.html dist/404.html
-          mkdir -p dist/admin
-          cp dist/index.html dist/admin/index.html
+          for route in admin plans how-it-works support; do
+            mkdir -p "dist/$route"
+            cp dist/index.html "dist/$route/index.html"
+          done
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

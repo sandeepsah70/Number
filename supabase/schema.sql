@@ -1,4 +1,4 @@
--- Supabase Schema for Virtual Number App (Auth, Profiles, Auth Events, Orders & Admin RLS)
+-- Supabase Schema for Virtual Number App (Auth, Profiles, Auth Events, Orders, Assigned Numbers & Messages)
 -- Applied to project: huwuvpwzgjwvmetwzkus
 
 create schema if not exists private;
@@ -18,7 +18,7 @@ create table if not exists public.profiles (
 
 alter table public.profiles enable row level security;
 revoke all on table public.profiles from anon;
-grant select, insert, update on table public.profiles to authenticated;
+grant select, insert, update, delete on table public.profiles to authenticated;
 
 drop policy if exists "Users can view their own profile" on public.profiles;
 create policy "Users can view their own profile"
@@ -51,6 +51,16 @@ create policy "Users can update their own profile"
     or (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
   );
 
+drop policy if exists "Admins can delete profiles" on public.profiles;
+create policy "Admins can delete profiles"
+  on public.profiles
+  for delete
+  to authenticated
+  using (
+    (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
+    and id <> (select auth.uid())
+  );
+
 -- 2. Auth events log (tracks every signup and login for /admin)
 create table if not exists public.auth_events (
   id uuid primary key default gen_random_uuid(),
@@ -67,7 +77,7 @@ create index if not exists auth_events_created_at_idx on public.auth_events (cre
 
 alter table public.auth_events enable row level security;
 revoke all on table public.auth_events from anon;
-grant select, insert on table public.auth_events to authenticated;
+grant select, insert, delete on table public.auth_events to authenticated;
 
 drop policy if exists "Users can insert their own auth events" on public.auth_events;
 create policy "Users can insert their own auth events"
@@ -85,6 +95,13 @@ create policy "Users and admins can view auth events"
     (select auth.uid()) = user_id
     or (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
   );
+
+drop policy if exists "Admins can delete auth events" on public.auth_events;
+create policy "Admins can delete auth events"
+  on public.auth_events
+  for delete
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
 
 -- 3. Virtual number orders & UPI QR payment submissions
 create table if not exists public.orders (
@@ -110,7 +127,7 @@ create index if not exists orders_created_at_idx on public.orders (created_at de
 
 alter table public.orders enable row level security;
 revoke all on table public.orders from anon;
-grant select, insert, update on table public.orders to authenticated;
+grant select, insert, update, delete on table public.orders to authenticated;
 
 drop policy if exists "Users and admins can view orders" on public.orders;
 create policy "Users and admins can view orders"
@@ -140,7 +157,105 @@ create policy "Admins can update order status"
   using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') )
   with check ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
 
--- 4. Triggers
+drop policy if exists "Admins can delete orders" on public.orders;
+create policy "Admins can delete orders"
+  on public.orders
+  for delete
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+-- 4. Assigned Active Numbers pushed by Admin to user dashboard (e.g., 7011039707)
+create table if not exists public.assigned_numbers (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  phone_number text not null,
+  country text not null default 'IN' check (country in ('IN', 'US')),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, phone_number)
+);
+
+create index if not exists assigned_numbers_user_id_idx on public.assigned_numbers (user_id);
+
+alter table public.assigned_numbers enable row level security;
+revoke all on table public.assigned_numbers from anon;
+grant select, insert, update, delete on table public.assigned_numbers to authenticated;
+
+drop policy if exists "Users and admins can view assigned numbers" on public.assigned_numbers;
+create policy "Users and admins can view assigned numbers"
+  on public.assigned_numbers
+  for select
+  to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
+  );
+
+drop policy if exists "Admins can insert assigned numbers" on public.assigned_numbers;
+create policy "Admins can insert assigned numbers"
+  on public.assigned_numbers
+  for insert
+  to authenticated
+  with check ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+drop policy if exists "Admins can update assigned numbers" on public.assigned_numbers;
+create policy "Admins can update assigned numbers"
+  on public.assigned_numbers
+  for update
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') )
+  with check ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+drop policy if exists "Admins can delete assigned numbers" on public.assigned_numbers;
+create policy "Admins can delete assigned numbers"
+  on public.assigned_numbers
+  for delete
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+-- 5. Messages sent by Admin for an active number
+create table if not exists public.number_messages (
+  id uuid primary key default gen_random_uuid(),
+  assigned_number_id uuid not null references public.assigned_numbers (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  sender_label text not null default 'SMS / OTP',
+  message text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists number_messages_assigned_idx on public.number_messages (assigned_number_id, created_at desc);
+create index if not exists number_messages_user_idx on public.number_messages (user_id, created_at desc);
+
+alter table public.number_messages enable row level security;
+revoke all on table public.number_messages from anon;
+grant select, insert, update, delete on table public.number_messages to authenticated;
+
+drop policy if exists "Users and admins can view number messages" on public.number_messages;
+create policy "Users and admins can view number messages"
+  on public.number_messages
+  for select
+  to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin')
+  );
+
+drop policy if exists "Admins can insert number messages" on public.number_messages;
+create policy "Admins can insert number messages"
+  on public.number_messages
+  for insert
+  to authenticated
+  with check ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+drop policy if exists "Admins can delete number messages" on public.number_messages;
+create policy "Admins can delete number messages"
+  on public.number_messages
+  for delete
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
+-- 6. Triggers
 create or replace function private.set_updated_at()
 returns trigger
 language plpgsql
@@ -162,6 +277,12 @@ create trigger profiles_set_updated_at
 drop trigger if exists orders_set_updated_at on public.orders;
 create trigger orders_set_updated_at
   before update on public.orders
+  for each row
+  execute function private.set_updated_at();
+
+drop trigger if exists assigned_numbers_set_updated_at on public.assigned_numbers;
+create trigger assigned_numbers_set_updated_at
+  before update on public.assigned_numbers
   for each row
   execute function private.set_updated_at();
 
@@ -199,3 +320,23 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row
   execute function private.handle_new_user();
+
+create or replace function private.handle_profile_deleted()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from auth.users where id = old.id;
+  return old;
+end;
+$$;
+
+revoke all on function private.handle_profile_deleted() from public, anon, authenticated;
+
+drop trigger if exists on_profile_deleted on public.profiles;
+create trigger on_profile_deleted
+  after delete on public.profiles
+  for each row
+  execute function private.handle_profile_deleted();

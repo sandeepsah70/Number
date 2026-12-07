@@ -14,6 +14,7 @@ export const UPI_MERCHANT_NAME = 'Sandeep Sah'
 export const UPI_ID = '8796468318@ptyes'
 export const SUPPORT_WHATSAPP_NUMBER = '918796468318'
 export const SUPPORT_WHATSAPP_DISPLAY = '+91 87964 68318'
+export const DEFAULT_ACTIVE_INDIAN_NUMBER = '7011039707'
 
 export function getWhatsAppSupportUrl(message?: string): string {
   const text = encodeURIComponent(
@@ -35,9 +36,9 @@ export const INDIAN_NUMBERS: VirtualNumberItem[] = [
   number: num,
   country: 'IN',
   countryLabel: 'Indian Number',
-  priceDisplay: '₹150',
-  amountNumeric: 150,
-  upiAmountInr: 150,
+  priceDisplay: '₹250',
+  amountNumeric: 250,
+  upiAmountInr: 250,
 }))
 
 export const US_NUMBERS: VirtualNumberItem[] = [
@@ -53,9 +54,9 @@ export const US_NUMBERS: VirtualNumberItem[] = [
   number: num,
   country: 'US',
   countryLabel: 'US Number',
-  priceDisplay: '₹250',
-  amountNumeric: 250,
-  upiAmountInr: 250,
+  priceDisplay: '₹450',
+  amountNumeric: 450,
+  upiAmountInr: 450,
 }))
 
 export const ALL_VIRTUAL_NUMBERS: VirtualNumberItem[] = [

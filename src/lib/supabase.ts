@@ -55,6 +55,25 @@ export interface NumberOrder {
   updated_at: string
 }
 
+export interface AssignedNumber {
+  id: string
+  user_id: string
+  phone_number: string
+  country: 'IN' | 'US'
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface NumberMessage {
+  id: string
+  assigned_number_id: string
+  user_id: string
+  sender_label: string
+  message: string
+  created_at: string
+}
+
 export function isAdminUser(user: User | null | undefined): boolean {
   if (!user) return false
   return user.app_metadata?.role === 'admin'

@@ -16,6 +16,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  MessageSquare,
   Phone,
   QrCode,
   RefreshCw,
@@ -38,6 +39,8 @@ import {
 import {
   isAdminUser,
   supabase,
+  type AssignedNumber,
+  type NumberMessage,
   type NumberOrder,
   type UserProfile,
 } from '../lib/supabase'
@@ -116,6 +119,11 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
   const [loadingOrders, setLoadingOrders] = useState(true)
   const [refreshingOrders, setRefreshingOrders] = useState(false)
 
+  // Assigned Active Numbers & Admin Messages state
+  const [assignedNumbers, setAssignedNumbers] = useState<AssignedNumber[]>([])
+  const [numberMessages, setNumberMessages] = useState<NumberMessage[]>([])
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null)
+
   // QR-only payment form state
   const [utrNumber, setUtrNumber] = useState('')
   const [submittingOrder, setSubmittingOrder] = useState(false)
@@ -144,24 +152,42 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
   }, [activeTab])
 
   const fetchOrdersOnly = useCallback(async () => {
-    const { data } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-    return (data as NumberOrder[] | null) ?? null
+    const [{ data: ordData }, { data: numData }, { data: msgData }] =
+      await Promise.all([
+        supabase
+          .from('orders')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('assigned_numbers')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('number_messages')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
+      ])
+    return {
+      orders: (ordData as NumberOrder[] | null) ?? null,
+      assigned: (numData as AssignedNumber[] | null) ?? null,
+      messages: (msgData as NumberMessage[] | null) ?? null,
+    }
   }, [user.id])
 
   const handleRefreshOrders = async () => {
     setRefreshingOrders(true)
     const fresh = await fetchOrdersOnly()
-    if (fresh) {
-      setOrders(fresh)
-    }
+    if (fresh.orders) setOrders(fresh.orders)
+    if (fresh.assigned) setAssignedNumbers(fresh.assigned)
+    if (fresh.messages) setNumberMessages(fresh.messages)
     setRefreshingOrders(false)
   }
 
-  // Load profile & orders from Supabase
+  // Load profile, orders, assigned numbers & messages from Supabase + live sync
   useEffect(() => {
     let active = true
 
@@ -172,7 +198,18 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false }),
-    ]).then(([{ data: prof }, { data: ord }]) => {
+      supabase
+        .from('assigned_numbers')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('number_messages')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false }),
+    ]).then(([{ data: prof }, { data: ord }, { data: assigned }, { data: msgs }]) => {
       if (!active) return
 
       if (prof) {
@@ -192,16 +229,27 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
         )
       }
 
-      if (ord) {
-        setOrders(ord as NumberOrder[])
-      }
+      if (ord) setOrders(ord as NumberOrder[])
+      if (assigned) setAssignedNumbers(assigned as AssignedNumber[])
+      if (msgs) setNumberMessages(msgs as NumberMessage[])
       setLoadingOrders(false)
     })
 
+    // Poll every 8s so admin number activation, messages, or removal syncs automatically
+    const poll = window.setInterval(() => {
+      void fetchOrdersOnly().then((fresh) => {
+        if (!active) return
+        if (fresh.orders) setOrders(fresh.orders)
+        if (fresh.assigned) setAssignedNumbers(fresh.assigned)
+        if (fresh.messages) setNumberMessages(fresh.messages)
+      })
+    }, 8000)
+
     return () => {
       active = false
+      window.clearInterval(poll)
     }
-  }, [user])
+  }, [user, fetchOrdersOnly])
 
   const openCountryList = (country: CountryCode) => {
     setCountryTab(country)
@@ -219,6 +267,16 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
     setPaymentError(null)
     setQrSecondsLeft(QR_SESSION_SECONDS)
     setActiveTab('payment')
+  }
+
+  const handleCopyMessage = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedMsgId(id)
+      setTimeout(() => setCopiedMsgId(null), 1800)
+    } catch {
+      setCopiedMsgId(null)
+    }
   }
 
   const handleCopyUpi = async () => {
@@ -358,8 +416,8 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
         return 'Virtual Number Dashboard'
       case 'buy':
         return countryTab === 'IN'
-          ? 'Indian Numbers (₹150)'
-          : 'US Numbers (₹250)'
+          ? 'Indian Numbers (₹250)'
+          : 'US Numbers (₹450)'
       case 'details':
         return 'Number Details'
       case 'payment':
@@ -425,6 +483,115 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
     }
   }
 
+  const renderAssignedNumbersBlock = () => {
+    if (assignedNumbers.length === 0) return null
+
+    return (
+      <section className="assigned-section" aria-label="Active Virtual Number">
+        <div className="available-header" style={{ marginBottom: 10 }}>
+          <div>
+            <h3 className="section-label">Your Active Number &amp; Messages</h3>
+            <p className="section-sub">
+              Live messages &amp; OTPs received on your active virtual number.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => void handleRefreshOrders()}
+            disabled={refreshingOrders}
+          >
+            <RefreshCw
+              size={14}
+              className={refreshingOrders ? 'spin' : ''}
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div className="assigned-list">
+          {assignedNumbers.map((num) => {
+            const msgs = numberMessages.filter(
+              (m) => m.assigned_number_id === num.id
+            )
+            return (
+              <div key={num.id} className="assigned-number-card">
+                <div className="assigned-number-top">
+                  <div className="number-card-info">
+                    <span className="flag-box">
+                      <CountryFlagIcon country={num.country} size={32} />
+                    </span>
+                    <div>
+                      <div className="assigned-number-title">
+                        {num.phone_number}
+                      </div>
+                      <div className="number-sub">
+                        {num.country === 'IN' ? 'Indian Number' : 'US Number'} •{' '}
+                        Activated on {formatDateTime(num.created_at)}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="status-badge status-active active-pulse-badge">
+                    <span className="live-pulse" /> Active
+                  </span>
+                </div>
+
+                <div className="assigned-messages-box">
+                  <div className="messages-box-header">
+                    <span>
+                      <MessageSquare size={15} /> Messages &amp; OTP Inbox (
+                      {msgs.length})
+                    </span>
+                  </div>
+
+                  {msgs.length === 0 ? (
+                    <div className="messages-empty">
+                      No messages received yet. Any message or OTP sent to{' '}
+                      <strong>{num.phone_number}</strong> will appear here.
+                    </div>
+                  ) : (
+                    <div className="messages-list">
+                      {msgs.map((msg) => (
+                        <div key={msg.id} className="message-item">
+                          <div className="message-item-top">
+                            <span className="message-sender-pill">
+                              {msg.sender_label || 'SMS / OTP'}
+                            </span>
+                            <span className="message-time">
+                              <Clock size={11} />{' '}
+                              {formatDateTime(msg.created_at)}
+                            </span>
+                          </div>
+                          <div className="message-item-body">
+                            <p>{msg.message}</p>
+                            <button
+                              type="button"
+                              className="mini-copy-btn"
+                              onClick={() =>
+                                void handleCopyMessage(msg.id, msg.message)
+                              }
+                              title="Copy message"
+                            >
+                              {copiedMsgId === msg.id ? (
+                                <Check size={13} />
+                              ) : (
+                                <Copy size={13} />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <div className="dashboard-layout">
       {/* PC Executive Dark Sidebar */}
@@ -464,8 +631,10 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
             >
               <Phone size={18} />
               <span>My Numbers</span>
-              {activeOrders.length > 0 && (
-                <span className="sidebar-badge">{activeOrders.length}</span>
+              {activeOrders.length + assignedNumbers.length > 0 && (
+                <span className="sidebar-badge">
+                  {activeOrders.length + assignedNumbers.length}
+                </span>
               )}
             </button>
             <button
@@ -617,14 +786,14 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   </span>
                   <h2>Your Privacy, Our Priority</h2>
                   <p>
-                    Choose an Indian (₹150) or US (₹250) virtual number with
+                    Choose an Indian (₹250) or US (₹450) virtual number with
                     30-day validity and simple QR code payment.
                   </p>
                 </div>
                 <div className="pro-hero-stats">
                   <div className="hero-stat-pill">
                     <span>Active</span>
-                    <strong>{activeOrders.length}</strong>
+                    <strong>{activeOrders.length + assignedNumbers.length}</strong>
                   </div>
                   <div className="hero-stat-pill">
                     <span>Total Orders</span>
@@ -632,6 +801,8 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   </div>
                 </div>
               </div>
+
+              {renderAssignedNumbersBlock()}
 
               {/* Country Pricing Cards (Both in Indian Rupees) */}
               <div className="country-cards-grid">
@@ -644,7 +815,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       <div>
                         <h3>Indian Number</h3>
                         <p className="country-price">
-                          <strong>₹150</strong> <span>/ 30 Days</span>
+                          <strong>₹250</strong> <span>/ 30 Days</span>
                         </p>
                       </div>
                     </div>
@@ -671,14 +842,14 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       <div>
                         <h3>US Number</h3>
                         <p className="country-price">
-                          <strong>₹250</strong> <span>/ 30 Days</span>
+                          <strong>₹450</strong> <span>/ 30 Days</span>
                         </p>
                       </div>
                     </div>
                     <span className="plan-badge">International</span>
                   </div>
                   <p className="country-desc">
-                    +1 dedicated USA virtual number in Indian Rupees (₹250).
+                    +1 dedicated USA virtual number in Indian Rupees (₹450).
                   </p>
                   <button
                     type="button"
@@ -740,14 +911,14 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                       className={`country-tab-btn ${countryTab === 'IN' ? 'active' : ''}`}
                       onClick={() => setCountryTab('IN')}
                     >
-                      <IndiaFlag size={18} /> Indian (₹150)
+                      <IndiaFlag size={18} /> Indian (₹250)
                     </button>
                     <button
                       type="button"
                       className={`country-tab-btn ${countryTab === 'US' ? 'active' : ''}`}
                       onClick={() => setCountryTab('US')}
                     >
-                      <UsaFlag size={18} /> US (₹250)
+                      <UsaFlag size={18} /> US (₹450)
                     </button>
                   </div>
                 </div>
@@ -791,18 +962,18 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     className={`country-tab-btn ${countryTab === 'IN' ? 'active' : ''}`}
                     onClick={() => setCountryTab('IN')}
                   >
-                    <IndiaFlag size={18} /> Indian Numbers (₹150)
+                    <IndiaFlag size={18} /> Indian Numbers (₹250)
                   </button>
                   <button
                     type="button"
                     className={`country-tab-btn ${countryTab === 'US' ? 'active' : ''}`}
                     onClick={() => setCountryTab('US')}
                   >
-                    <UsaFlag size={18} /> US Numbers (₹250)
+                    <UsaFlag size={18} /> US Numbers (₹450)
                   </button>
                 </div>
                 <span className="price-chip">
-                  {countryTab === 'IN' ? '₹150 / Number' : '₹250 / Number'}
+                  {countryTab === 'IN' ? '₹250 / Number' : '₹450 / Number'}
                 </span>
               </div>
 
@@ -1116,6 +1287,8 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
           {/* MY NUMBERS VIEW */}
           {activeTab === 'my-numbers' && (
             <div className="content-stack">
+              {renderAssignedNumbersBlock()}
+
               <div className="available-header">
                 <div className="segmented-tabs compact-tabs">
                   <button
@@ -1165,7 +1338,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                   <p>
                     {numbersFilter === 'active'
                       ? 'Once Admin approves your QR payment, your number will appear here as Successful.'
-                      : 'Select an Indian (₹150) or US (₹250) virtual number to place an order.'}
+                      : 'Select an Indian (₹250) or US (₹450) virtual number to place an order.'}
                   </p>
                   <button
                     type="button"
@@ -1472,7 +1645,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     <p>
                       Pay via QR code only to{' '}
                       <strong>{UPI_MERCHANT_NAME}</strong> (
-                      <code>{UPI_ID}</code>): ₹150 for Indian Numbers, ₹250 for
+                      <code>{UPI_ID}</code>): ₹250 for Indian Numbers, ₹450 for
                       US Numbers.
                     </p>
                   </div>

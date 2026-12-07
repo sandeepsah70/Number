@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Loader2 } from 'lucide-react'
 import { supabase } from './lib/supabase'
-import { LandingPage } from './components/LandingPage'
+import { LandingPage, type PublicPage } from './components/LandingPage'
 import { AuthForm } from './components/AuthForm'
 import { AppShell } from './components/AppShell'
 import { AdminPanel } from './components/AdminPanel'
@@ -18,6 +18,14 @@ function isAdminLocation(): boolean {
   )
 }
 
+function getInitialPublicPage(): PublicPage {
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase()
+  if (path.endsWith('/plans')) return 'plans'
+  if (path.endsWith('/how-it-works')) return 'how-it-works'
+  if (path.endsWith('/support')) return 'support'
+  return 'home'
+}
+
 function getBasePath(): string {
   const base = import.meta.env.BASE_URL || '/'
   return base.endsWith('/') ? base : `${base}/`
@@ -28,6 +36,9 @@ function App() {
   const [initializing, setInitializing] = useState(true)
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     isAdminLocation()
+  )
+  const [publicPage, setPublicPage] = useState<PublicPage>(() =>
+    getInitialPublicPage()
   )
   const [authView, setAuthView] = useState<'landing' | 'login' | 'signup'>(
     'landing'
@@ -51,6 +62,7 @@ function App() {
 
     const handlePopState = () => {
       setIsAdminRoute(isAdminLocation())
+      setPublicPage(getInitialPublicPage())
     }
     window.addEventListener('popstate', handlePopState)
     window.addEventListener('hashchange', handlePopState)
@@ -73,6 +85,15 @@ function App() {
     const target = getBasePath()
     window.history.pushState({}, '', target)
     setIsAdminRoute(false)
+    setPublicPage('home')
+  }
+
+  const navigatePublicPage = (page: PublicPage) => {
+    const slug = page === 'home' ? '' : page
+    const target = `${getBasePath()}${slug}`
+    window.history.pushState({}, '', target)
+    setPublicPage(page)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   if (initializing) {
@@ -104,7 +125,13 @@ function App() {
     )
   }
 
-  return <LandingPage onOpenAuth={(mode) => setAuthView(mode)} />
+  return (
+    <LandingPage
+      activePage={publicPage}
+      onChangePage={navigatePublicPage}
+      onOpenAuth={(mode) => setAuthView(mode)}
+    />
+  )
 }
 
 export default App

@@ -14,18 +14,25 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageSquare,
   Phone,
+  Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
+  Trash2,
   User,
   Users,
   X,
 } from 'lucide-react'
+import { DEFAULT_ACTIVE_INDIAN_NUMBER } from '../data/numbers'
 import {
   isAdminUser,
   supabase,
+  type AssignedNumber,
   type AuthEvent,
+  type NumberMessage,
   type NumberOrder,
   type UserProfile,
 } from '../lib/supabase'
@@ -36,7 +43,7 @@ interface AdminPanelProps {
   onGoHome: () => void
 }
 
-type AdminTab = 'orders' | 'users' | 'activity'
+type AdminTab = 'orders' | 'active-numbers' | 'users' | 'activity'
 
 export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   const [adminUsername, setAdminUsername] = useState('')
@@ -49,17 +56,32 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   const [search, setSearch] = useState('')
   const [loadingData, setLoadingData] = useState(false)
   const [dataError, setDataError] = useState<string | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [copiedUtrId, setCopiedUtrId] = useState<string | null>(null)
 
   const [profiles, setProfiles] = useState<UserProfile[]>([])
   const [events, setEvents] = useState<AuthEvent[]>([])
   const [orders, setOrders] = useState<NumberOrder[]>([])
+  const [assignedNumbers, setAssignedNumbers] = useState<AssignedNumber[]>([])
+  const [messages, setMessages] = useState<NumberMessage[]>([])
+
+  // Active Number Assignment form state
+  const [targetUserId, setTargetUserId] = useState('')
+  const [assignPhone, setAssignPhone] = useState(DEFAULT_ACTIVE_INDIAN_NUMBER)
+  const [assignCountry, setAssignCountry] = useState<'IN' | 'US'>('IN')
+  const [assigningNumber, setAssigningNumber] = useState(false)
+
+  // Per-assigned-number message draft state
+  const [senderDrafts, setSenderDrafts] = useState<Record<string, string>>({})
+  const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>({})
+  const [sendingForId, setSendingForId] = useState<string | null>(null)
 
   const authorized = isAdminUser(user)
 
   const fetchAdminRecords = useCallback(async () => {
-    const [profRes, evtRes, ordRes] = await Promise.all([
+    const [profRes, evtRes, ordRes, numRes, msgRes] = await Promise.all([
       supabase
         .from('profiles')
         .select('*')
@@ -68,33 +90,60 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
         .from('auth_events')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(200),
+        .limit(250),
       supabase
         .from('orders')
         .select('*')
         .order('created_at', { ascending: false }),
+      supabase
+        .from('assigned_numbers')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('number_messages')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300),
     ])
 
-    return { profRes, evtRes, ordRes }
+    return { profRes, evtRes, ordRes, numRes, msgRes }
   }, [])
+
+  const applyFetchedData = useCallback(
+    (res: Awaited<ReturnType<typeof fetchAdminRecords>>) => {
+      const { profRes, evtRes, ordRes, numRes, msgRes } = res
+      const err =
+        profRes.error ||
+        evtRes.error ||
+        ordRes.error ||
+        numRes.error ||
+        msgRes.error
+      if (err) {
+        setDataError(err.message)
+        return
+      }
+      const nextProfiles = (profRes.data as UserProfile[]) ?? []
+      setProfiles(nextProfiles)
+      setEvents((evtRes.data as AuthEvent[]) ?? [])
+      setOrders((ordRes.data as NumberOrder[]) ?? [])
+      setAssignedNumbers((numRes.data as AssignedNumber[]) ?? [])
+      setMessages((msgRes.data as NumberMessage[]) ?? [])
+
+      setTargetUserId((prev) => {
+        if (prev && nextProfiles.some((p) => p.id === prev)) return prev
+        const firstCustomer = nextProfiles.find((p) => p.id !== user?.id)
+        return firstCustomer?.id || nextProfiles[0]?.id || ''
+      })
+    },
+    [user?.id]
+  )
 
   const refreshAdminData = async () => {
     if (!authorized) return
     setLoadingData(true)
     setDataError(null)
-    const { profRes, evtRes, ordRes } = await fetchAdminRecords()
-    if (profRes.error || evtRes.error || ordRes.error) {
-      setDataError(
-        profRes.error?.message ||
-          evtRes.error?.message ||
-          ordRes.error?.message ||
-          'Failed to load admin records.'
-      )
-    } else {
-      setProfiles((profRes.data as UserProfile[]) ?? [])
-      setEvents((evtRes.data as AuthEvent[]) ?? [])
-      setOrders((ordRes.data as NumberOrder[]) ?? [])
-    }
+    const res = await fetchAdminRecords()
+    applyFetchedData(res)
     setLoadingData(false)
   }
 
@@ -102,27 +151,23 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     if (!authorized) return
     let active = true
 
-    fetchAdminRecords().then(({ profRes, evtRes, ordRes }) => {
+    fetchAdminRecords().then((res) => {
       if (!active) return
-      if (profRes.error || evtRes.error || ordRes.error) {
-        setDataError(
-          profRes.error?.message ||
-            evtRes.error?.message ||
-            ordRes.error?.message ||
-            'Failed to load admin records.'
-        )
-      } else {
-        setProfiles((profRes.data as UserProfile[]) ?? [])
-        setEvents((evtRes.data as AuthEvent[]) ?? [])
-        setOrders((ordRes.data as NumberOrder[]) ?? [])
-      }
+      applyFetchedData(res)
       setLoadingData(false)
     })
 
     return () => {
       active = false
     }
-  }, [authorized, fetchAdminRecords])
+  }, [authorized, fetchAdminRecords, applyFetchedData])
+
+  const showTempNotice = (msg: string) => {
+    setActionNotice(msg)
+    window.setTimeout(() => {
+      setActionNotice((cur) => (cur === msg ? null : cur))
+    }, 3500)
+  }
 
   const handleAdminLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -136,7 +181,6 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       let loginEmail = rawUser
       let loginPass = rawPass
 
-      // Support requested admin / admin login mapped to Supabase admin account
       if (rawUser === 'admin' && rawPass === 'admin') {
         loginEmail = 'admin@virtualnumber.in'
         loginPass = 'Admin@2026!'
@@ -194,9 +238,215 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       setOrders((prev) =>
         prev.map((item) => (item.id === orderId ? (data as NumberOrder) : item))
       )
+      showTempNotice(
+        nextStatus === 'active'
+          ? 'Payment marked Successful.'
+          : `Order updated to ${nextStatus}.`
+      )
     }
 
     setUpdatingOrderId(null)
+  }
+
+  const handleDeleteUser = async (profile: UserProfile) => {
+    if (profile.id === user?.id) {
+      setDataError('Cannot delete your own active admin account.')
+      return
+    }
+    const ok = window.confirm(
+      `Delete registered user "${profile.full_name || profile.email}" (${profile.phone || profile.email})? This removes their account, login history, and orders permanently.`
+    )
+    if (!ok) return
+
+    setBusyId(profile.id)
+    setDataError(null)
+
+    const { error } = await supabase
+      .from('profiles')
+      .delete()
+      .eq('id', profile.id)
+
+    if (error) {
+      setDataError(error.message)
+    } else {
+      setProfiles((prev) => prev.filter((p) => p.id !== profile.id))
+      setEvents((prev) => prev.filter((e) => e.user_id !== profile.id))
+      setOrders((prev) => prev.filter((o) => o.user_id !== profile.id))
+      setAssignedNumbers((prev) =>
+        prev.filter((a) => a.user_id !== profile.id)
+      )
+      setMessages((prev) => prev.filter((m) => m.user_id !== profile.id))
+      showTempNotice('Registered user deleted successfully.')
+    }
+    setBusyId(null)
+  }
+
+  const handleDeleteEvent = async (eventId: string) => {
+    setBusyId(eventId)
+    setDataError(null)
+
+    const { error } = await supabase
+      .from('auth_events')
+      .delete()
+      .eq('id', eventId)
+
+    if (error) {
+      setDataError(error.message)
+    } else {
+      setEvents((prev) => prev.filter((e) => e.id !== eventId))
+      showTempNotice('Login / Signup event deleted.')
+    }
+    setBusyId(null)
+  }
+
+  const handleClearAllEvents = async () => {
+    if (events.length === 0) return
+    const ok = window.confirm(
+      `Delete all ${events.length} Login & Signup event records?`
+    )
+    if (!ok) return
+
+    setBusyId('clear-events')
+    setDataError(null)
+
+    const { error } = await supabase
+      .from('auth_events')
+      .delete()
+      .neq('id', '00000000-0000-0000-0000-000000000000')
+
+    if (error) {
+      setDataError(error.message)
+    } else {
+      setEvents([])
+      showTempNotice('All Login & Signup events cleared.')
+    }
+    setBusyId(null)
+  }
+
+  const handleAssignActiveNumber = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setDataError(null)
+
+    const cleanPhone = assignPhone.trim()
+    if (!targetUserId) {
+      setDataError('Please select a registered user first.')
+      return
+    }
+    if (!cleanPhone) {
+      setDataError('Please enter a virtual number (e.g. 7011039707).')
+      return
+    }
+
+    setAssigningNumber(true)
+    try {
+      const { data, error } = await supabase
+        .from('assigned_numbers')
+        .upsert(
+          {
+            user_id: targetUserId,
+            phone_number: cleanPhone,
+            country: assignCountry,
+            is_active: true,
+          },
+          { onConflict: 'user_id,phone_number' }
+        )
+        .select('*')
+        .single()
+
+      if (error) {
+        setDataError(error.message)
+        return
+      }
+
+      const saved = data as AssignedNumber
+      setAssignedNumbers((prev) => {
+        const filtered = prev.filter((item) => item.id !== saved.id)
+        return [saved, ...filtered]
+      })
+      showTempNotice(
+        `Number ${saved.phone_number} is now Active on the user's dashboard!`
+      )
+    } finally {
+      setAssigningNumber(false)
+    }
+  }
+
+  const handleRemoveActiveNumber = async (item: AssignedNumber) => {
+    const ok = window.confirm(
+      `Remove active number ${item.phone_number} from this user's dashboard?`
+    )
+    if (!ok) return
+
+    setBusyId(item.id)
+    setDataError(null)
+
+    const { error } = await supabase
+      .from('assigned_numbers')
+      .delete()
+      .eq('id', item.id)
+
+    if (error) {
+      setDataError(error.message)
+    } else {
+      setAssignedNumbers((prev) => prev.filter((n) => n.id !== item.id))
+      setMessages((prev) =>
+        prev.filter((m) => m.assigned_number_id !== item.id)
+      )
+      showTempNotice(
+        `Active number ${item.phone_number} removed from user's dashboard.`
+      )
+    }
+    setBusyId(null)
+  }
+
+  const handleSendMessage = async (
+    e: FormEvent<HTMLFormElement>,
+    assigned: AssignedNumber
+  ) => {
+    e.preventDefault()
+    const msgText = (messageDrafts[assigned.id] || '').trim()
+    const senderText = (senderDrafts[assigned.id] || 'SMS / OTP').trim()
+    if (!msgText) return
+
+    setSendingForId(assigned.id)
+    setDataError(null)
+
+    const { data, error } = await supabase
+      .from('number_messages')
+      .insert({
+        assigned_number_id: assigned.id,
+        user_id: assigned.user_id,
+        sender_label: senderText || 'SMS / OTP',
+        message: msgText,
+      })
+      .select('*')
+      .single()
+
+    if (error) {
+      setDataError(error.message)
+    } else if (data) {
+      setMessages((prev) => [data as NumberMessage, ...prev])
+      setMessageDrafts((prev) => ({ ...prev, [assigned.id]: '' }))
+      showTempNotice(`Message sent to ${assigned.phone_number}!`)
+    }
+
+    setSendingForId(null)
+  }
+
+  const handleDeleteMessage = async (msgId: string) => {
+    setBusyId(msgId)
+    const { error } = await supabase
+      .from('number_messages')
+      .delete()
+      .eq('id', msgId)
+
+    if (error) {
+      setDataError(error.message)
+    } else {
+      setMessages((prev) => prev.filter((m) => m.id !== msgId))
+      showTempNotice('Message deleted.')
+    }
+    setBusyId(null)
   }
 
   const handleCopyUtr = async (orderId: string, utr: string) => {
@@ -263,8 +513,8 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
             </div>
             <h1 className="auth-heading">Admin Login</h1>
             <p className="auth-subheading">
-              Sign in to view all customer signups, logins, UTR payment details
-              &amp; mark payments Successful.
+              Sign in to manage users, active numbers (7011039707), messages,
+              and UTR payment approvals.
             </p>
           </div>
 
@@ -376,6 +626,18 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       o.status.toLowerCase().includes(q)
   )
 
+  const profileById = new Map(profiles.map((p) => [p.id, p]))
+  const filteredAssigned = assignedNumbers.filter((a) => {
+    const owner = profileById.get(a.user_id)
+    return (
+      !q ||
+      a.phone_number.toLowerCase().includes(q) ||
+      (owner?.full_name.toLowerCase().includes(q) ?? false) ||
+      (owner?.email.toLowerCase().includes(q) ?? false) ||
+      (owner?.phone.toLowerCase().includes(q) ?? false)
+    )
+  })
+
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length
   const successfulOrdersCount = orders.filter(
     (o) => o.status === 'active'
@@ -456,11 +718,11 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
 
           <div className="stat-card">
             <div className="stat-icon indigo">
-              <Activity size={20} />
+              <Phone size={20} />
             </div>
             <div>
-              <span className="stat-label">Login &amp; Signup Events</span>
-              <strong className="stat-value">{events.length}</strong>
+              <span className="stat-label">Active Dashboard Numbers</span>
+              <strong className="stat-value">{assignedNumbers.length}</strong>
             </div>
           </div>
         </div>
@@ -469,6 +731,13 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
           <div className="vn-alert vn-alert-error" role="alert">
             <AlertCircle size={18} className="vn-alert-icon" />
             <span>{dataError}</span>
+          </div>
+        )}
+
+        {actionNotice && (
+          <div className="vn-alert vn-alert-success" role="status">
+            <CheckCircle2 size={18} className="vn-alert-icon" />
+            <span>{actionNotice}</span>
           </div>
         )}
 
@@ -481,12 +750,20 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
               onClick={() => setTab('orders')}
             >
               <CreditCard size={16} />
-              <span>
-                Payments &amp; UTR ({orders.length})
-              </span>
+              <span>Payments &amp; UTR ({orders.length})</span>
               {pendingOrdersCount > 0 && (
                 <span className="pending-count-dot">{pendingOrdersCount}</span>
               )}
+            </button>
+            <button
+              type="button"
+              className={`admin-tab-btn ${tab === 'active-numbers' ? 'active' : ''}`}
+              onClick={() => setTab('active-numbers')}
+            >
+              <MessageSquare size={16} />
+              <span>
+                Active Numbers &amp; Messages ({assignedNumbers.length})
+              </span>
             </button>
             <button
               type="button"
@@ -494,7 +771,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
               onClick={() => setTab('users')}
             >
               <Users size={16} />
-              <span>All Users ({profiles.length})</span>
+              <span>Registered Users ({profiles.length})</span>
             </button>
             <button
               type="button"
@@ -502,7 +779,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
               onClick={() => setTab('activity')}
             >
               <Activity size={16} />
-              <span>Login / Signup Log ({events.length})</span>
+              <span>Login &amp; Signup Events ({events.length})</span>
             </button>
           </div>
 
@@ -510,222 +787,531 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
             <Search size={16} className="vn-input-icon" />
             <input
               type="search"
-              placeholder="Search UTR, name, email, phone..."
+              placeholder="Search UTR, name, number..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
         </div>
 
-        {/* Tables */}
-        <div className="detail-card table-card">
-          {loadingData && profiles.length === 0 ? (
-            <div className="empty-state-card">
-              <Loader2 size={24} className="spin" />
-              <p>Loading records from Supabase...</p>
+        {/* ==================== TAB: ACTIVE NUMBERS & MESSAGES ==================== */}
+        {tab === 'active-numbers' ? (
+          <div className="content-stack">
+            <div className="detail-card">
+              <h2 className="section-label" style={{ marginBottom: 6 }}>
+                Activate Indian Number on User Dashboard
+              </h2>
+              <p className="section-sub" style={{ marginBottom: 18 }}>
+                Select a logged-in user and activate{' '}
+                <strong>{DEFAULT_ACTIVE_INDIAN_NUMBER}</strong> (or any number)
+                on their dashboard. You can then send messages below it or
+                remove it anytime.
+              </p>
+
+              <form
+                className="assign-number-form"
+                onSubmit={handleAssignActiveNumber}
+              >
+                <div className="vn-field">
+                  <label htmlFor="assign-user">Select Registered User</label>
+                  <select
+                    id="assign-user"
+                    className="admin-select"
+                    value={targetUserId}
+                    onChange={(e) => setTargetUserId(e.target.value)}
+                    required
+                  >
+                    {profiles.length === 0 && (
+                      <option value="">No registered users found</option>
+                    )}
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.full_name || 'User'} — {p.email}{' '}
+                        {p.phone ? `(${p.phone})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="vn-field">
+                  <label htmlFor="assign-country">Country</label>
+                  <select
+                    id="assign-country"
+                    className="admin-select"
+                    value={assignCountry}
+                    onChange={(e) =>
+                      setAssignCountry(e.target.value as 'IN' | 'US')
+                    }
+                  >
+                    <option value="IN">Indian Number (🇮🇳)</option>
+                    <option value="US">US Number (🇺🇸)</option>
+                  </select>
+                </div>
+
+                <div className="vn-field">
+                  <label htmlFor="assign-phone">
+                    Number to Activate{' '}
+                    <button
+                      type="button"
+                      className="quick-fill-chip"
+                      onClick={() => {
+                        setAssignPhone(DEFAULT_ACTIVE_INDIAN_NUMBER)
+                        setAssignCountry('IN')
+                      }}
+                    >
+                      Use {DEFAULT_ACTIVE_INDIAN_NUMBER}
+                    </button>
+                  </label>
+                  <div className="vn-input-box">
+                    <Phone size={16} className="vn-input-icon" />
+                    <input
+                      id="assign-phone"
+                      type="text"
+                      value={assignPhone}
+                      onChange={(e) => setAssignPhone(e.target.value)}
+                      placeholder="7011039707"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="assign-submit-wrap">
+                  <button
+                    type="submit"
+                    className="vn-primary-btn"
+                    disabled={assigningNumber || !targetUserId}
+                  >
+                    {assigningNumber ? (
+                      <>
+                        <Loader2 size={16} className="spin" />
+                        <span>Activating...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={16} />
+                        <span>Activate Number</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
-          ) : tab === 'orders' ? (
-            <div className="table-scroll">
-              <table className="vn-table">
-                <thead>
-                  <tr>
-                    <th>Customer Details</th>
-                    <th>Virtual Number &amp; Amount</th>
-                    <th>UTR / Payment Details</th>
-                    <th>Submitted Time</th>
-                    <th>Status</th>
-                    <th>Admin Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOrders.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="table-empty">
-                        No customer payments or UTR submissions yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredOrders.map((ord) => (
-                      <tr key={ord.id}>
-                        <td>
+
+            {filteredAssigned.length === 0 ? (
+              <div className="empty-state-card">
+                <Phone size={30} className="empty-icon" />
+                <h3>No Active Dashboard Numbers Yet</h3>
+                <p>
+                  Select a user above and click &ldquo;Activate Number&rdquo; to
+                  show <strong>{DEFAULT_ACTIVE_INDIAN_NUMBER}</strong> on
+                  their dashboard.
+                </p>
+              </div>
+            ) : (
+              <div className="assigned-admin-grid">
+                {filteredAssigned.map((item) => {
+                  const owner = profileById.get(item.user_id)
+                  const numMsgs = messages.filter(
+                    (m) => m.assigned_number_id === item.id
+                  )
+
+                  return (
+                    <div key={item.id} className="detail-card">
+                      <div className="assigned-number-top">
+                        <div className="number-card-info">
+                          <span className="flag-box">
+                            <CountryFlagIcon country={item.country} size={30} />
+                          </span>
                           <div>
-                            <strong>{ord.user_name || 'Customer'}</strong>
+                            <div className="assigned-number-title">
+                              {item.phone_number}{' '}
+                              <span className="status-badge status-active">
+                                Active
+                              </span>
+                            </div>
+                            <div className="number-sub">
+                              User:{' '}
+                              <strong>
+                                {owner?.full_name || owner?.email || item.user_id}
+                              </strong>{' '}
+                              • {owner?.email} ({owner?.phone || 'No phone'})
+                            </div>
                           </div>
-                          <div className="table-sub">{ord.user_email}</div>
-                          <div className="table-sub">
-                            Phone: <strong>{ord.user_phone || '—'}</strong>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn-danger-sm"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleRemoveActiveNumber(item)}
+                        >
+                          <Trash2 size={15} />
+                          <span>Remove Active Number</span>
+                        </button>
+                      </div>
+
+                      {/* Send Message to User Dashboard */}
+                      <form
+                        className="send-msg-form"
+                        onSubmit={(e) => void handleSendMessage(e, item)}
+                      >
+                        <input
+                          type="text"
+                          className="sender-input"
+                          placeholder="Label (e.g. SMS / OTP)"
+                          value={senderDrafts[item.id] ?? 'SMS / OTP'}
+                          onChange={(e) =>
+                            setSenderDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <input
+                          type="text"
+                          className="msg-text-input"
+                          placeholder={`Type message or OTP to display below ${item.phone_number}...`}
+                          value={messageDrafts[item.id] ?? ''}
+                          onChange={(e) =>
+                            setMessageDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          required
+                        />
+                        <button
+                          type="submit"
+                          className="vn-primary-btn compact-send-btn"
+                          disabled={sendingForId === item.id}
+                        >
+                          {sendingForId === item.id ? (
+                            <Loader2 size={15} className="spin" />
+                          ) : (
+                            <Send size={15} />
+                          )}
+                          <span>Send Message</span>
+                        </button>
+                      </form>
+
+                      {/* Sent Messages List */}
+                      <div className="assigned-messages-box">
+                        <div className="messages-box-header">
+                          <span>
+                            <MessageSquare size={14} /> Sent Messages Shown on
+                            User Dashboard ({numMsgs.length})
+                          </span>
+                        </div>
+                        {numMsgs.length === 0 ? (
+                          <div className="messages-empty">
+                            No messages sent to {item.phone_number} yet.
                           </div>
+                        ) : (
+                          <div className="messages-list">
+                            {numMsgs.map((msg) => (
+                              <div key={msg.id} className="message-item">
+                                <div className="message-item-top">
+                                  <span className="message-sender-pill">
+                                    {msg.sender_label}
+                                  </span>
+                                  <div className="message-item-actions">
+                                    <span className="message-time">
+                                      {formatDateTime(msg.created_at)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="action-btn reject"
+                                      disabled={busyId === msg.id}
+                                      onClick={() =>
+                                        void handleDeleteMessage(msg.id)
+                                      }
+                                      title="Delete message"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                                <p className="admin-msg-text">{msg.message}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ==================== TABLES (ORDERS / USERS / ACTIVITY) ==================== */
+          <div className="detail-card table-card">
+            {tab === 'activity' && events.length > 0 && (
+              <div className="table-top-actions">
+                <span className="table-top-note">
+                  Showing {filteredEvents.length} login &amp; signup records
+                </span>
+                <button
+                  type="button"
+                  className="btn-danger-sm"
+                  disabled={busyId === 'clear-events'}
+                  onClick={() => void handleClearAllEvents()}
+                >
+                  <Trash2 size={14} />
+                  <span>Clear All Events</span>
+                </button>
+              </div>
+            )}
+
+            {loadingData && profiles.length === 0 ? (
+              <div className="empty-state-card">
+                <Loader2 size={24} className="spin" />
+                <p>Loading records from Supabase...</p>
+              </div>
+            ) : tab === 'orders' ? (
+              <div className="table-scroll">
+                <table className="vn-table">
+                  <thead>
+                    <tr>
+                      <th>Customer Details</th>
+                      <th>Virtual Number &amp; Amount</th>
+                      <th>UTR / Payment Details</th>
+                      <th>Submitted Time</th>
+                      <th>Status</th>
+                      <th>Admin Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="table-empty">
+                          No customer payments or UTR submissions yet.
                         </td>
-                        <td>
-                          <div className="table-number-cell">
-                            <CountryFlagIcon country={ord.country} size={22} />
-                            <strong>{ord.virtual_number}</strong>
-                          </div>
-                          <div className="table-sub">
-                            Amount: <strong>{ord.price_display}</strong> (
-                            {ord.country === 'IN' ? 'India' : 'USA'})
-                          </div>
+                      </tr>
+                    ) : (
+                      filteredOrders.map((ord) => (
+                        <tr key={ord.id}>
+                          <td>
+                            <div>
+                              <strong>{ord.user_name || 'Customer'}</strong>
+                            </div>
+                            <div className="table-sub">{ord.user_email}</div>
+                            <div className="table-sub">
+                              Phone: <strong>{ord.user_phone || '—'}</strong>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="table-number-cell">
+                              <CountryFlagIcon country={ord.country} size={22} />
+                              <strong>{ord.virtual_number}</strong>
+                            </div>
+                            <div className="table-sub">
+                              Amount: <strong>{ord.price_display}</strong> (
+                              {ord.country === 'IN' ? 'India' : 'USA'})
+                            </div>
+                          </td>
+                          <td>
+                            <div className="utr-detail-cell">
+                              <code className="utr-code-highlight">
+                                {ord.utr_number}
+                              </code>
+                              <button
+                                type="button"
+                                className="mini-copy-btn"
+                                onClick={() =>
+                                  void handleCopyUtr(ord.id, ord.utr_number)
+                                }
+                                title="Copy UTR Number"
+                              >
+                                {copiedUtrId === ord.id ? (
+                                  <Check size={13} />
+                                ) : (
+                                  <Copy size={13} />
+                                )}
+                              </button>
+                            </div>
+                            <div className="table-sub">{ord.payment_method}</div>
+                          </td>
+                          <td>{formatDateTime(ord.created_at)}</td>
+                          <td>
+                            <span
+                              className={`status-badge status-${ord.status}`}
+                            >
+                              {getOrderStatusLabel(ord.status)}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="order-actions">
+                              {ord.status !== 'active' && (
+                                <button
+                                  type="button"
+                                  className="action-btn approve"
+                                  disabled={updatingOrderId === ord.id}
+                                  onClick={() =>
+                                    void handleOrderAction(ord.id, 'active')
+                                  }
+                                >
+                                  <Check size={14} /> Mark Successful
+                                </button>
+                              )}
+                              {ord.status !== 'pending' && (
+                                <button
+                                  type="button"
+                                  className="action-btn pending-btn"
+                                  disabled={updatingOrderId === ord.id}
+                                  onClick={() =>
+                                    void handleOrderAction(ord.id, 'pending')
+                                  }
+                                >
+                                  <Clock size={14} /> Pending
+                                </button>
+                              )}
+                              {ord.status !== 'rejected' && (
+                                <button
+                                  type="button"
+                                  className="action-btn reject"
+                                  disabled={updatingOrderId === ord.id}
+                                  onClick={() =>
+                                    void handleOrderAction(ord.id, 'rejected')
+                                  }
+                                >
+                                  <X size={14} /> Reject
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : tab === 'users' ? (
+              <div className="table-scroll">
+                <table className="vn-table">
+                  <thead>
+                    <tr>
+                      <th>Full Name</th>
+                      <th>Email</th>
+                      <th>Phone Number</th>
+                      <th>Logins</th>
+                      <th>Last Login</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProfiles.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="table-empty">
+                          No registered users found.
                         </td>
-                        <td>
-                          <div className="utr-detail-cell">
-                            <code className="utr-code-highlight">
-                              {ord.utr_number}
-                            </code>
+                      </tr>
+                    ) : (
+                      filteredProfiles.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>{p.full_name || '—'}</strong>
+                            {p.id === user?.id && (
+                              <span className="admin-self-tag">Admin</span>
+                            )}
+                          </td>
+                          <td>{p.email}</td>
+                          <td>
+                            <span className="phone-cell">
+                              <Phone size={13} /> {p.phone || '—'}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="count-pill">{p.login_count}</span>
+                          </td>
+                          <td>{formatDateTime(p.last_login_at)}</td>
+                          <td>
+                            <div className="order-actions">
+                              <button
+                                type="button"
+                                className="action-btn assign-btn"
+                                onClick={() => {
+                                  setTargetUserId(p.id)
+                                  setAssignPhone(DEFAULT_ACTIVE_INDIAN_NUMBER)
+                                  setAssignCountry('IN')
+                                  setTab('active-numbers')
+                                }}
+                              >
+                                <Phone size={13} /> Assign {DEFAULT_ACTIVE_INDIAN_NUMBER}
+                              </button>
+                              {p.id !== user?.id && (
+                                <button
+                                  type="button"
+                                  className="action-btn reject"
+                                  disabled={busyId === p.id}
+                                  onClick={() => void handleDeleteUser(p)}
+                                >
+                                  <Trash2 size={13} /> Delete
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table className="vn-table">
+                  <thead>
+                    <tr>
+                      <th>Event</th>
+                      <th>Full Name</th>
+                      <th>Email</th>
+                      <th>Phone Number</th>
+                      <th>Date &amp; Time</th>
+                      <th>Delete</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredEvents.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="table-empty">
+                          No signup or login events yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredEvents.map((ev) => (
+                        <tr key={ev.id}>
+                          <td>
+                            <span
+                              className={`status-badge ${ev.event_type === 'signup' ? 'status-active' : 'status-login'}`}
+                            >
+                              {ev.event_type.toUpperCase()}
+                            </span>
+                          </td>
+                          <td>
+                            <strong>{ev.full_name || '—'}</strong>
+                          </td>
+                          <td>{ev.email}</td>
+                          <td>{ev.phone || '—'}</td>
+                          <td>{formatDateTime(ev.created_at)}</td>
+                          <td>
                             <button
                               type="button"
-                              className="mini-copy-btn"
-                              onClick={() =>
-                                void handleCopyUtr(ord.id, ord.utr_number)
-                              }
-                              title="Copy UTR Number"
+                              className="action-btn reject"
+                              disabled={busyId === ev.id}
+                              onClick={() => void handleDeleteEvent(ev.id)}
                             >
-                              {copiedUtrId === ord.id ? (
-                                <Check size={13} />
-                              ) : (
-                                <Copy size={13} />
-                              )}
+                              <Trash2 size={13} /> Delete
                             </button>
-                          </div>
-                          <div className="table-sub">{ord.payment_method}</div>
-                        </td>
-                        <td>{formatDateTime(ord.created_at)}</td>
-                        <td>
-                          <span className={`status-badge status-${ord.status}`}>
-                            {getOrderStatusLabel(ord.status)}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="order-actions">
-                            {ord.status !== 'active' && (
-                              <button
-                                type="button"
-                                className="action-btn approve"
-                                disabled={updatingOrderId === ord.id}
-                                onClick={() =>
-                                  void handleOrderAction(ord.id, 'active')
-                                }
-                              >
-                                <Check size={14} /> Mark Successful
-                              </button>
-                            )}
-                            {ord.status !== 'pending' && (
-                              <button
-                                type="button"
-                                className="action-btn pending-btn"
-                                disabled={updatingOrderId === ord.id}
-                                onClick={() =>
-                                  void handleOrderAction(ord.id, 'pending')
-                                }
-                              >
-                                <Clock size={14} /> Pending
-                              </button>
-                            )}
-                            {ord.status !== 'rejected' && (
-                              <button
-                                type="button"
-                                className="action-btn reject"
-                                disabled={updatingOrderId === ord.id}
-                                onClick={() =>
-                                  void handleOrderAction(ord.id, 'rejected')
-                                }
-                              >
-                                <X size={14} /> Reject
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : tab === 'users' ? (
-            <div className="table-scroll">
-              <table className="vn-table">
-                <thead>
-                  <tr>
-                    <th>Full Name</th>
-                    <th>Email</th>
-                    <th>Phone Number</th>
-                    <th>Logins</th>
-                    <th>Last Login</th>
-                    <th>Signed Up</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredProfiles.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="table-empty">
-                        No registered users found.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredProfiles.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <strong>{p.full_name || '—'}</strong>
-                        </td>
-                        <td>{p.email}</td>
-                        <td>
-                          <span className="phone-cell">
-                            <Phone size={13} /> {p.phone || '—'}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="count-pill">{p.login_count}</span>
-                        </td>
-                        <td>{formatDateTime(p.last_login_at)}</td>
-                        <td>{formatDateTime(p.created_at)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="table-scroll">
-              <table className="vn-table">
-                <thead>
-                  <tr>
-                    <th>Event</th>
-                    <th>Full Name</th>
-                    <th>Email</th>
-                    <th>Phone Number</th>
-                    <th>Date &amp; Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEvents.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="table-empty">
-                        No signup or login events yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredEvents.map((ev) => (
-                      <tr key={ev.id}>
-                        <td>
-                          <span
-                            className={`status-badge ${ev.event_type === 'signup' ? 'status-active' : 'status-login'}`}
-                          >
-                            {ev.event_type.toUpperCase()}
-                          </span>
-                        </td>
-                        <td>
-                          <strong>{ev.full_name || '—'}</strong>
-                        </td>
-                        <td>{ev.email}</td>
-                        <td>{ev.phone || '—'}</td>
-                        <td>{formatDateTime(ev.created_at)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </main>
     </div>
   )
