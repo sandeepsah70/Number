@@ -32,6 +32,7 @@ import {
   supabase,
   type AssignedNumber,
   type AuthEvent,
+  type DefaultActiveNumber,
   type NumberMessage,
   type NumberOrder,
   type UserProfile,
@@ -66,6 +67,15 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   const [orders, setOrders] = useState<NumberOrder[]>([])
   const [assignedNumbers, setAssignedNumbers] = useState<AssignedNumber[]>([])
   const [messages, setMessages] = useState<NumberMessage[]>([])
+  const [defaultNumbers, setDefaultNumbers] = useState<DefaultActiveNumber[]>(
+    []
+  )
+
+  // Global All-Users control state (default 7011039707)
+  const [globalPhone, setGlobalPhone] = useState(DEFAULT_ACTIVE_INDIAN_NUMBER)
+  const [globalSender, setGlobalSender] = useState('SMS / OTP')
+  const [globalSmsText, setGlobalSmsText] = useState('')
+  const [globalBusy, setGlobalBusy] = useState(false)
 
   // Active Number Assignment form state
   const [targetUserId, setTargetUserId] = useState('')
@@ -81,7 +91,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   const authorized = isAdminUser(user)
 
   const fetchAdminRecords = useCallback(async () => {
-    const [profRes, evtRes, ordRes, numRes, msgRes] = await Promise.all([
+    const [profRes, evtRes, ordRes, numRes, msgRes, defRes] = await Promise.all([
       supabase
         .from('profiles')
         .select('*')
@@ -104,20 +114,25 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
         .select('*')
         .order('created_at', { ascending: false })
         .limit(300),
+      supabase
+        .from('default_active_numbers')
+        .select('*')
+        .order('created_at', { ascending: false }),
     ])
 
-    return { profRes, evtRes, ordRes, numRes, msgRes }
+    return { profRes, evtRes, ordRes, numRes, msgRes, defRes }
   }, [])
 
   const applyFetchedData = useCallback(
     (res: Awaited<ReturnType<typeof fetchAdminRecords>>) => {
-      const { profRes, evtRes, ordRes, numRes, msgRes } = res
+      const { profRes, evtRes, ordRes, numRes, msgRes, defRes } = res
       const err =
         profRes.error ||
         evtRes.error ||
         ordRes.error ||
         numRes.error ||
-        msgRes.error
+        msgRes.error ||
+        defRes.error
       if (err) {
         setDataError(err.message)
         return
@@ -128,6 +143,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       setOrders((ordRes.data as NumberOrder[]) ?? [])
       setAssignedNumbers((numRes.data as AssignedNumber[]) ?? [])
       setMessages((msgRes.data as NumberMessage[]) ?? [])
+      setDefaultNumbers((defRes.data as DefaultActiveNumber[]) ?? [])
 
       setTargetUserId((prev) => {
         if (prev && nextProfiles.some((p) => p.id === prev)) return prev
@@ -431,6 +447,141 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     }
 
     setSendingForId(null)
+  }
+
+  const handleGlobalAddNumber = async () => {
+    const cleanPhone = globalPhone.trim()
+    if (!cleanPhone) {
+      setDataError('Please enter a number (e.g. 7011039707).')
+      return
+    }
+    setGlobalBusy(true)
+    setDataError(null)
+    try {
+      const { error: defErr } = await supabase
+        .from('default_active_numbers')
+        .upsert(
+          {
+            phone_number: cleanPhone,
+            country: 'IN',
+            auto_assign_on_signup: true,
+          },
+          { onConflict: 'phone_number' }
+        )
+      if (defErr) {
+        setDataError(defErr.message)
+        return
+      }
+
+      if (profiles.length > 0) {
+        const rows = profiles.map((p) => ({
+          user_id: p.id,
+          phone_number: cleanPhone,
+          country: 'IN' as const,
+          is_active: true,
+        }))
+        const { error: assignErr } = await supabase
+          .from('assigned_numbers')
+          .upsert(rows, { onConflict: 'user_id,phone_number' })
+        if (assignErr) {
+          setDataError(assignErr.message)
+          return
+        }
+      }
+
+      await refreshAdminData()
+      showTempNotice(
+        `${cleanPhone} added as Active for ALL users & auto-enabled for new signups!`
+      )
+    } finally {
+      setGlobalBusy(false)
+    }
+  }
+
+  const handleGlobalRemoveNumber = async () => {
+    const cleanPhone = globalPhone.trim()
+    if (!cleanPhone) return
+    const ok = window.confirm(
+      `Remove ${cleanPhone} from ALL users' My Numbers and disable auto-assign for new signups?`
+    )
+    if (!ok) return
+
+    setGlobalBusy(true)
+    setDataError(null)
+    try {
+      await supabase
+        .from('default_active_numbers')
+        .upsert(
+          {
+            phone_number: cleanPhone,
+            country: 'IN',
+            auto_assign_on_signup: false,
+          },
+          { onConflict: 'phone_number' }
+        )
+
+      const { error: delErr } = await supabase
+        .from('assigned_numbers')
+        .delete()
+        .eq('phone_number', cleanPhone)
+      if (delErr) {
+        setDataError(delErr.message)
+        return
+      }
+
+      await refreshAdminData()
+      showTempNotice(`${cleanPhone} removed from ALL users' dashboards.`)
+    } finally {
+      setGlobalBusy(false)
+    }
+  }
+
+  const handleBroadcastSms = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const cleanPhone = globalPhone.trim()
+    const cleanMsg = globalSmsText.trim()
+    const cleanSender = globalSender.trim() || 'SMS / OTP'
+    if (!cleanPhone || !cleanMsg) return
+
+    const targets = assignedNumbers.filter(
+      (a) => a.phone_number === cleanPhone && a.is_active
+    )
+    if (targets.length === 0) {
+      setDataError(
+        `No users currently have ${cleanPhone} active. Click "Add to ALL Users" first.`
+      )
+      return
+    }
+
+    setGlobalBusy(true)
+    setDataError(null)
+    try {
+      const rows = targets.map((t) => ({
+        assigned_number_id: t.id,
+        user_id: t.user_id,
+        sender_label: cleanSender,
+        message: cleanMsg,
+      }))
+      const { data, error } = await supabase
+        .from('number_messages')
+        .insert(rows)
+        .select('*')
+
+      if (error) {
+        setDataError(error.message)
+        return
+      }
+
+      if (data) {
+        setMessages((prev) => [...(data as NumberMessage[]), ...prev])
+      }
+      setGlobalSmsText('')
+      showTempNotice(
+        `SMS sent to ${targets.length} user(s) on ${cleanPhone}!`
+      )
+    } finally {
+      setGlobalBusy(false)
+    }
   }
 
   const handleDeleteMessage = async (msgId: string) => {
@@ -797,9 +948,99 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
         {/* ==================== TAB: ACTIVE NUMBERS & MESSAGES ==================== */}
         {tab === 'active-numbers' ? (
           <div className="content-stack">
+            {/* Global All-Users Control Card */}
+            <div className="detail-card global-number-card">
+              <div className="assigned-number-top" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2 className="section-label" style={{ marginBottom: 4 }}>
+                    Global My Numbers Control ({globalPhone})
+                  </h2>
+                  <p className="section-sub">
+                    Every user who signs up/logs in gets{' '}
+                    <strong>{DEFAULT_ACTIVE_INDIAN_NUMBER}</strong> Active in
+                    My Numbers automatically. Add, Remove, or Send SMS to all
+                    users from here.
+                  </p>
+                </div>
+                {(() => {
+                  const def = defaultNumbers.find(
+                    (d) => d.phone_number === globalPhone.trim()
+                  )
+                  const isOn = def?.auto_assign_on_signup ?? false
+                  return (
+                    <span
+                      className={`status-badge ${isOn ? 'status-active' : 'status-rejected'}`}
+                    >
+                      Auto-Active on Signup: {isOn ? 'ON' : 'OFF'}
+                    </span>
+                  )
+                })()}
+              </div>
+
+              <div className="global-controls-row">
+                <div className="vn-input-box" style={{ flex: 1, minWidth: 200 }}>
+                  <Phone size={16} className="vn-input-icon" />
+                  <input
+                    type="text"
+                    value={globalPhone}
+                    onChange={(e) => setGlobalPhone(e.target.value)}
+                    placeholder="7011039707"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="vn-primary-btn compact-send-btn"
+                  disabled={globalBusy}
+                  onClick={() => void handleGlobalAddNumber()}
+                >
+                  <Plus size={15} />
+                  <span>Add to ALL Users</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger-sm"
+                  disabled={globalBusy}
+                  onClick={() => void handleGlobalRemoveNumber()}
+                >
+                  <Trash2 size={15} />
+                  <span>Remove from ALL Users</span>
+                </button>
+              </div>
+
+              <form className="send-msg-form" onSubmit={handleBroadcastSms}>
+                <input
+                  type="text"
+                  className="sender-input"
+                  value={globalSender}
+                  onChange={(e) => setGlobalSender(e.target.value)}
+                  placeholder="SMS / OTP"
+                />
+                <input
+                  type="text"
+                  className="msg-text-input"
+                  value={globalSmsText}
+                  onChange={(e) => setGlobalSmsText(e.target.value)}
+                  placeholder={`Send SMS / OTP to ALL users with ${globalPhone} active...`}
+                  required
+                />
+                <button
+                  type="submit"
+                  className="vn-primary-btn compact-send-btn"
+                  disabled={globalBusy}
+                >
+                  {globalBusy ? (
+                    <Loader2 size={15} className="spin" />
+                  ) : (
+                    <Send size={15} />
+                  )}
+                  <span>Send SMS to All</span>
+                </button>
+              </form>
+            </div>
+
             <div className="detail-card">
               <h2 className="section-label" style={{ marginBottom: 6 }}>
-                Activate Indian Number on User Dashboard
+                Activate Indian Number for a Single User
               </h2>
               <p className="section-sub" style={{ marginBottom: 18 }}>
                 Select a logged-in user and activate{' '}

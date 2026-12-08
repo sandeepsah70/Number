@@ -214,6 +214,27 @@ create policy "Admins can delete assigned numbers"
   to authenticated
   using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
 
+-- 4b. Default active numbers auto-assigned on signup (7011039707)
+create table if not exists public.default_active_numbers (
+  id uuid primary key default gen_random_uuid(),
+  phone_number text unique not null,
+  country text not null default 'IN' check (country in ('IN', 'US')),
+  auto_assign_on_signup boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.default_active_numbers enable row level security;
+revoke all on table public.default_active_numbers from anon;
+grant select, insert, update, delete on table public.default_active_numbers to authenticated;
+
+drop policy if exists "Admins manage default active numbers" on public.default_active_numbers;
+create policy "Admins manage default active numbers"
+  on public.default_active_numbers
+  for all
+  to authenticated
+  using ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') )
+  with check ( (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin') );
+
 -- 5. Messages sent by Admin for an active number
 create table if not exists public.number_messages (
   id uuid primary key default gen_random_uuid(),
@@ -308,6 +329,12 @@ begin
 
   insert into public.auth_events (user_id, email, full_name, phone, event_type)
   values (new.id, v_email, v_name, v_phone, 'signup');
+
+  insert into public.assigned_numbers (user_id, phone_number, country, is_active)
+  select new.id, d.phone_number, d.country, true
+  from public.default_active_numbers d
+  where d.auto_assign_on_signup = true
+  on conflict (user_id, phone_number) do nothing;
 
   return new;
 end;

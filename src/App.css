@@ -3130,6 +3130,18 @@
   align-items: flex-end;
 }
 
+.global-number-card {
+  border-color: #93c5fd;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+.global-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .send-msg-form {
   display: flex;
   flex-wrap: wrap;

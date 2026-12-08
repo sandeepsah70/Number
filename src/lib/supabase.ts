@@ -74,6 +74,14 @@ export interface NumberMessage {
   created_at: string
 }
 
+export interface DefaultActiveNumber {
+  id: string
+  phone_number: string
+  country: 'IN' | 'US'
+  auto_assign_on_signup: boolean
+  created_at: string
+}
+
 export function isAdminUser(user: User | null | undefined): boolean {
   if (!user) return false
   return user.app_metadata?.role === 'admin'

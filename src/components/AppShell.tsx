@@ -235,7 +235,43 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
       setLoadingOrders(false)
     })
 
-    // Poll every 8s so admin number activation, messages, or removal syncs automatically
+    // Realtime subscription + fast 4s fallback poll so admin SMS/number updates appear immediately
+    const channel = supabase
+      .channel(`user-numbers-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'assigned_numbers',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          void fetchOrdersOnly().then((fresh) => {
+            if (!active) return
+            if (fresh.assigned) setAssignedNumbers(fresh.assigned)
+            if (fresh.messages) setNumberMessages(fresh.messages)
+          })
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'number_messages',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          void fetchOrdersOnly().then((fresh) => {
+            if (!active) return
+            if (fresh.assigned) setAssignedNumbers(fresh.assigned)
+            if (fresh.messages) setNumberMessages(fresh.messages)
+          })
+        }
+      )
+      .subscribe()
+
     const poll = window.setInterval(() => {
       void fetchOrdersOnly().then((fresh) => {
         if (!active) return
@@ -243,11 +279,12 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
         if (fresh.assigned) setAssignedNumbers(fresh.assigned)
         if (fresh.messages) setNumberMessages(fresh.messages)
       })
-    }, 8000)
+    }, 4000)
 
     return () => {
       active = false
       window.clearInterval(poll)
+      void supabase.removeChannel(channel)
     }
   }, [user, fetchOrdersOnly])
 
@@ -1328,26 +1365,28 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                 </div>
               ) : (numbersFilter === 'active' ? activeOrders : otherOrders)
                   .length === 0 ? (
-                <div className="empty-state-card">
-                  <Phone size={32} className="empty-icon" />
-                  <h3>
-                    {numbersFilter === 'active'
-                      ? 'No Active Numbers Yet'
-                      : 'No Pending or Rejected Orders'}
-                  </h3>
-                  <p>
-                    {numbersFilter === 'active'
-                      ? 'Once Admin approves your QR payment, your number will appear here as Successful.'
-                      : 'Select an Indian (₹250) or US (₹450) virtual number to place an order.'}
-                  </p>
-                  <button
-                    type="button"
-                    className="vn-primary-btn"
-                    onClick={() => setActiveTab('buy')}
-                  >
-                    Browse Numbers
-                  </button>
-                </div>
+                numbersFilter === 'active' && assignedNumbers.length > 0 ? null : (
+                  <div className="empty-state-card">
+                    <Phone size={32} className="empty-icon" />
+                    <h3>
+                      {numbersFilter === 'active'
+                        ? 'No Purchased Numbers Yet'
+                        : 'No Pending or Rejected Orders'}
+                    </h3>
+                    <p>
+                      {numbersFilter === 'active'
+                        ? 'Once Admin approves your QR payment, your purchased number will appear here as Successful.'
+                        : 'Select an Indian (₹250) or US (₹450) virtual number to place an order.'}
+                    </p>
+                    <button
+                      type="button"
+                      className="vn-primary-btn"
+                      onClick={() => setActiveTab('buy')}
+                    >
+                      Browse Numbers
+                    </button>
+                  </div>
+                )
               ) : (
                 <div className="numbers-grid">
                   {(numbersFilter === 'active'
