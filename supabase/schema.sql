@@ -330,12 +330,6 @@ begin
   insert into public.auth_events (user_id, email, full_name, phone, event_type)
   values (new.id, v_email, v_name, v_phone, 'signup');
 
-  insert into public.assigned_numbers (user_id, phone_number, country, is_active)
-  select new.id, d.phone_number, d.country, true
-  from public.default_active_numbers d
-  where d.auto_assign_on_signup = true
-  on conflict (user_id, phone_number) do nothing;
-
   return new;
 end;
 $$;
