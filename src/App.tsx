@@ -106,9 +106,7 @@ function App() {
   }
 
   if (isAdminRoute) {
-    return (
-      <AdminPanel user={session?.user ?? null} onGoHome={navigateToHome} />
-    )
+    return <AdminPanel onGoHome={navigateToHome} />
   }
 
   if (session?.user) {

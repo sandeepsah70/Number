@@ -16,6 +16,16 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
   },
 })
 
+// Separate storageKey so logging into /admin never logs out a customer on /
+export const adminSupabase = createClient(supabaseUrl, supabasePublishableKey, {
+  auth: {
+    storageKey: 'vn-admin-auth-token',
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,
+  },
+})
+
 export interface UserProfile {
   id: string
   full_name: string

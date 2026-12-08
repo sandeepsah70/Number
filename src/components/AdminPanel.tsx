@@ -28,8 +28,8 @@ import {
 } from 'lucide-react'
 import { DEFAULT_ACTIVE_INDIAN_NUMBER } from '../data/numbers'
 import {
+  adminSupabase,
   isAdminUser,
-  supabase,
   type AssignedNumber,
   type AuthEvent,
   type NumberMessage,
@@ -39,13 +39,14 @@ import {
 import { CountryFlagIcon } from './BrandIcons'
 
 interface AdminPanelProps {
-  user: SupabaseUser | null
   onGoHome: () => void
 }
 
 type AdminTab = 'orders' | 'active-numbers' | 'users' | 'activity'
 
-export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
+export function AdminPanel({ onGoHome }: AdminPanelProps) {
+  const [adminUser, setAdminUser] = useState<SupabaseUser | null>(null)
+  const [checkingAdminSession, setCheckingAdminSession] = useState(true)
   const [adminUsername, setAdminUsername] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -78,28 +79,51 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>({})
   const [sendingForId, setSendingForId] = useState<string | null>(null)
 
+  const user = adminUser
   const authorized = isAdminUser(user)
+
+  useEffect(() => {
+    let active = true
+
+    adminSupabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setAdminUser(data.session?.user ?? null)
+      setCheckingAdminSession(false)
+    })
+
+    const {
+      data: { subscription },
+    } = adminSupabase.auth.onAuthStateChange((_event, nextSession) => {
+      setAdminUser(nextSession?.user ?? null)
+      setCheckingAdminSession(false)
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
 
   const fetchAdminRecords = useCallback(async () => {
     const [profRes, evtRes, ordRes, numRes, msgRes] = await Promise.all([
-      supabase
+      adminSupabase
         .from('profiles')
         .select('*')
         .order('created_at', { ascending: false }),
-      supabase
+      adminSupabase
         .from('auth_events')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(250),
-      supabase
+      adminSupabase
         .from('orders')
         .select('*')
         .order('created_at', { ascending: false }),
-      supabase
+      adminSupabase
         .from('assigned_numbers')
         .select('*')
         .order('created_at', { ascending: false }),
-      supabase
+      adminSupabase
         .from('number_messages')
         .select('*')
         .order('created_at', { ascending: false })
@@ -192,7 +216,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
         return
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await adminSupabase.auth.signInWithPassword({
         email: loginEmail,
         password: loginPass,
       })
@@ -203,7 +227,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       }
 
       if (!isAdminUser(data.user)) {
-        await supabase.auth.signOut()
+        await adminSupabase.auth.signOut()
         setAuthError(
           'Access denied: this account does not have Admin privileges.'
         )
@@ -225,7 +249,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     expiryDate.setDate(expiryDate.getDate() + 30)
     const expiresAt = nextStatus === 'active' ? expiryDate.toISOString() : null
 
-    const { data, error } = await supabase
+    const { data, error } = await adminSupabase
       .from('orders')
       .update({ status: nextStatus, expires_at: expiresAt })
       .eq('id', orderId)
@@ -261,7 +285,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     setBusyId(profile.id)
     setDataError(null)
 
-    const { error } = await supabase
+    const { error } = await adminSupabase
       .from('profiles')
       .delete()
       .eq('id', profile.id)
@@ -285,7 +309,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     setBusyId(eventId)
     setDataError(null)
 
-    const { error } = await supabase
+    const { error } = await adminSupabase
       .from('auth_events')
       .delete()
       .eq('id', eventId)
@@ -309,7 +333,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     setBusyId('clear-events')
     setDataError(null)
 
-    const { error } = await supabase
+    const { error } = await adminSupabase
       .from('auth_events')
       .delete()
       .neq('id', '00000000-0000-0000-0000-000000000000')
@@ -339,7 +363,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
 
     setAssigningNumber(true)
     try {
-      const { data, error } = await supabase
+      const { data, error } = await adminSupabase
         .from('assigned_numbers')
         .upsert(
           {
@@ -380,7 +404,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     setBusyId(item.id)
     setDataError(null)
 
-    const { error } = await supabase
+    const { error } = await adminSupabase
       .from('assigned_numbers')
       .delete()
       .eq('id', item.id)
@@ -411,7 +435,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
     setSendingForId(assigned.id)
     setDataError(null)
 
-    const { data, error } = await supabase
+    const { data, error } = await adminSupabase
       .from('number_messages')
       .insert({
         assigned_number_id: assigned.id,
@@ -435,7 +459,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
 
   const handleDeleteMessage = async (msgId: string) => {
     setBusyId(msgId)
-    const { error } = await supabase
+    const { error } = await adminSupabase
       .from('number_messages')
       .delete()
       .eq('id', msgId)
@@ -460,7 +484,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
   }
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut()
+    await adminSupabase.auth.signOut()
   }
 
   const formatDateTime = (iso?: string | null) => {
@@ -486,6 +510,15 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
       case 'expired':
         return 'Expired'
     }
+  }
+
+  if (checkingAdminSession) {
+    return (
+      <div className="app-loading">
+        <Loader2 size={28} className="spin" />
+        <p>Loading Admin Panel...</p>
+      </div>
+    )
   }
 
   // Gate: Admin Login Screen (Username: admin / Password: admin)
@@ -653,7 +686,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
             </span>
             <div>
               <span className="vn-brand-text">Virtual Number Admin</span>
-              <span className="admin-sub-badge">Live Supabase Sync</span>
+              <span className="admin-sub-badge">Live adminSupabase Sync</span>
             </div>
           </div>
 
@@ -1066,7 +1099,7 @@ export function AdminPanel({ user, onGoHome }: AdminPanelProps) {
             {loadingData && profiles.length === 0 ? (
               <div className="empty-state-card">
                 <Loader2 size={24} className="spin" />
-                <p>Loading records from Supabase...</p>
+                <p>Loading records from adminSupabase...</p>
               </div>
             ) : tab === 'orders' ? (
               <div className="table-scroll">
