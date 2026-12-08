@@ -1333,7 +1333,7 @@ export function AppShell({ user, onOpenAdmin }: AppShellProps) {
                     className={`segmented-tab ${numbersFilter === 'active' ? 'active' : ''}`}
                     onClick={() => setNumbersFilter('active')}
                   >
-                    Successful ({activeOrders.length})
+                    Active ({activeOrders.length + assignedNumbers.length})
                   </button>
                   <button
                     type="button"
